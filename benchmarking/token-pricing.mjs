@@ -1,6 +1,7 @@
 // Dashboard-only API-equivalent estimates. Input is inclusive of cache reads/writes.
 // Each entry records when its rates were checked; never used to bill or configure an agent.
 import { scheduledPrice, deepseekScheduleNote } from './pricing-schedule.mjs';
+import { modelIdentity } from './model-catalog/normalize.mjs';
 const sources = {
   deepseek: 'https://api-docs.deepseek.com/quick_start/pricing',
   openai: 'https://developers.openai.com/api/docs/pricing',
@@ -144,16 +145,28 @@ export function requestApiCost(model, usage, options = {}) {
     (writes - longWrites) * (writeRate || 0) + longWrites * (longWriteRate || 0)) * (long ? price.long.input_multiplier : 1) / 1e6 +
     usage.output_tokens * output * (long ? price.long.output_multiplier : 1) / 1e6;
 }
+// Some providers encode the speed option in the model ID itself.
+export function standardPricingModel(model) {
+  const provider = /^(?:kimi-|k\d).*-highspeed$/.test(model) ? 'kimi-code'
+    : /^grok-.+-build-fast$/.test(model) ? 'grok-build' : null;
+  return provider ? modelIdentity({ id: model, provider }).id : model;
+}
+
+// Run totals, chart points and budget caps compare identical usage at Standard
+// rates. Keep tier-specific lookups available to the pricing catalogue.
+export function benchmarkPrice(model, timestamp, options = {}) {
+  if (options.priceFor) return options.priceFor(model, timestamp, 'standard');
+  if (options.price !== undefined) return options.price;
+  return pricingFor(standardPricingModel(model), timestamp, 'standard');
+}
+
 export function estimateRequests(records, model, options = {}) {
-  const rows = [...records], price = options.price !== undefined ? options.price : pricingFor(model, options.timestamp, options.service_tier);
+  const rows = [...records], price = options.price !== undefined ? options.price : benchmarkPrice(model, options.timestamp);
   let usd = rows.length ? 0 : null, unpriced = 0;
-  const tiers = new Set(), periods = new Set(), warnings = new Set();
+  const periods = new Set(), warnings = new Set();
   for (const record of rows) {
-    const tier = record.service_tier || options.service_tier || 'standard';
-    tiers.add(tier);
     const id = record.model || model, timestamp = record.timestamp ?? options.timestamp;
-    const selected = options.priceFor ? options.priceFor(id, timestamp, tier)
-      : options.price !== undefined ? options.price : pricingFor(id, timestamp, tier);
+    const selected = benchmarkPrice(id, timestamp, options);
     if (selected?.price_period) periods.add(selected.price_period);
     if (selected?.estimated) warnings.add(selected.estimated);
     const cost = requestApiCost(id, record.usage || record, { price: selected });
@@ -161,14 +174,14 @@ export function estimateRequests(records, model, options = {}) {
   }
   const rates = price?.rates;
   return { usd: unpriced ? null : usd, currency: 'USD', model, pricing_date: price?.checked_at || null,
-    service_tiers: [...tiers],
+    service_tiers: rows.length ? ['standard'] : [],
     price_periods: [...periods],
     estimated: [...warnings],
     source: price?.source || null, request_count: rows.length, unpriced_requests: unpriced,
     rates_per_million: rates ? { input: rates[0], cached_input: rates[1], cache_writes: rates[2], output: rates[3], long_cache_writes: rates.length > 4 ? rates[4] : rates[2] } : null,
     long_context: price?.long || null,
     context_tiers: price?.context_tiers || [],
-    basis: `${tiers.size > 1 ? 'Mixed-speed' : tiers.has('fast') || tiers.has('priority') ? 'Fast' : 'Standard'} API-equivalent token estimate, including reported cache reads and writes. Subscription charges, sandbox fees and unreported usage are excluded.` +
+    basis: 'Standard API rates apply to every response, including Fast runs. Estimates include reported cache reads and writes and exclude subscription charges, sandbox fees and unreported usage.' +
       (periods.size ? ' Peak/off-peak rates are selected per recorded request timestamp.' : '') +
       (warnings.size ? ' ' + [...warnings].join(' ') : '') +
       (unpriced ? ' A verified price is missing for some usage; no complete dollar estimate is available.' : '') };

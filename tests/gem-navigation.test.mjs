@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { gemReplayFrames, gemFrameIndex, roomGemLocations, gemCollectionLocations, loadWorldGemLocations } from "../benchmarking/ui/gem-navigation.mjs";
+import { gemReplayFrames, gemFrameIndex, roomGemLocations, gemCollectionLocations, loadWorldGemLocations, replayGemLocations, indexedGemLocations, layoutGemMarkers } from "../benchmarking/ui/gem-navigation.mjs";
 
 test("replay stops at collection moves, merges simultaneous gems, and excludes the final plateau", () => {
   const frames = gemReplayFrames({ available: true, points: [
@@ -61,4 +61,32 @@ test("room totals locate otherwise unambiguous collections, while ambiguity and 
   assert.deepEqual(status([gem(1), gem(2)], [collect(1, gem(1))], { world_revision: 1 }), ["unknown", "unknown"]);
   assert.deepEqual(status([gem(1), gem(2)], [], { gems_collected: 1 }), ["unknown", "unknown"]);
   assert.deepEqual(status([gem(1), gem(2)], []), ["remaining", "remaining"]);
+});
+
+test("heatmap uses recorded pickup indices and never links uncertain or uncollected gems", () => {
+  const run = {actions:[{...collect(2, gem(1), [gem(2)]), index:43123}], gems_collected:2, action_count:70000};
+  const places = [gem(1),gem(2),gem(3)];
+  assert.deepEqual(gemCollectionLocations(places,run).map(g=>g.move),[43123,43123,undefined]);
+  assert.ok(gemCollectionLocations(places,{...run,world_revision:1}).every(g=>g.move===undefined));
+  assert.ok(gemCollectionLocations(places,{...run,gems_collected:3}).every(g=>g.move===undefined));
+  assert.equal(gemCollectionLocations(places,{actions:[collect(0),collect(1,gem(1))],gems_collected:1,action_count:2})[0].move,2);
+});
+
+test("pinned gem identities link to the first credited move, including overlapping map coordinates", () => {
+  const world = {blocks, rooms:[{fileName:"first",position:["B","C"],columnIndex:1,rowIndex:2,width:16,height:16,
+    gemKeys:{"first:1:2:0":"original"},objects:[{blockId:"floor",x:0,y:0,z:0},
+      {blockId:"prize",x:1,y:2,z:0},{blockId:"prize",x:1,y:2,z:1},{blockId:"prize",x:2,y:3,z:1}]}]};
+  const locations = replayGemLocations(world);
+  assert.deepEqual(locations[0],{id:"original",worldX:17,worldY:34,z:0,room:"BxC"});
+  const moves = new Map([["original",157],["first:1:2:1",68773]]);
+  const run = {gems_collected:2,action_count:70240};
+  const markers = indexedGemLocations(locations,moves,run);
+  assert.deepEqual(markers.map(g=>g.move),[157,68773,undefined]);
+  assert.equal(markers[2].status,"remaining");
+  assert.ok(indexedGemLocations(locations,moves,{...run,gems_collected:3}).every(g=>g.status==="unknown"&&!g.move));
+  const targets = layoutGemMarkers(markers,{offsetX:24,offsetY:24,minX:0,minY:0,cell:1});
+  for (const a of targets) for (const b of targets) {
+    if (a!==b) assert.ok(Math.hypot(a.x-b.x,a.y-b.y)>15);
+  }
+  assert.equal(targets[0].originX,41.5);
 });

@@ -9,5 +9,5 @@ export function costAvailability(value) {
   if (gap && !price?.rates_per_million) return { label: 'No API rate', reason: gap.reason, source: gap.source };
   return { label: 'Estimate unavailable', source: price?.source,
     reason: price?.unpriced_requests ? `${price.unpriced_requests.toLocaleString()} reported responses lack complete pricing or usage. The total is unavailable rather than treating them as free.`
-      : 'A complete estimate needs both recorded token usage and matching API rates for the model and speed used.' };
+      : 'A complete estimate needs recorded token usage and Standard API rates for this model.' };
 }

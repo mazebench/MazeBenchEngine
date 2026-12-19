@@ -42,6 +42,20 @@ force a full response. Event-feed reads scan backwards with an 8 MB bound.
 MCP observations list the most recent 100 moves and `move_history/index.json`,
 which links pages of older records.
 
+## Long Codex ASCII runs
+
+The MazeBench MCP process authenticates and rebuilds the undo history before
+it answers the initial handshake. Its heap is independent of the dashboard
+server's heap. For the matching v1 Main World launcher, the release owner
+sets an 8192 MiB Node old-space limit and allows 300 seconds for startup
+through `benchmarking/codex-mcp-resources.mjs`. Both settings take effect on
+the next Codex turn or normal resume. Reopening still scales with history size.
+
+If a sequence loses its transport, the last command may have committed only
+some of its moves. Resume the existing thread from the signed checkpoint
+and let it observe the current board before deciding what to do next.
+Replaying the entire interrupted sequence can duplicate moves.
+
 ## Recovering a rejected Claude usage report
 
 The normal Resume path uses `benchmarking/recover-claude-usage-report.mjs`

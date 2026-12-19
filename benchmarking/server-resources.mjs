@@ -33,10 +33,11 @@ export async function ensureServerHeap() {
 }
 
 const occupied = port => new Promise(resolve => {
+  // Wait for the loopback result. Synchronous startup work can let a JS
+  // timeout run before an already pending ECONNREFUSED on a free port.
   const socket = createConnection({ host: '127.0.0.1', port });
   const done = value => { socket.destroy(); resolve(value); };
   socket.once('connect', () => done(true)); socket.once('error', () => done(false));
-  socket.setTimeout(1000, () => done(true));
 });
 
 // Read-only replay/report work has its own heap and may restart independently.

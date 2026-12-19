@@ -1,4 +1,4 @@
-import { estimateRequests } from "./token-pricing.mjs";
+import { estimateRequests, standardPricingModel } from "./token-pricing.mjs";
 // Read-only display adapter for Claude Code's stream-json protocol.
 const number = value => Number.isFinite(value) && value >= 0 ? value : 0;
 const keys = ["input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens"];
@@ -96,7 +96,8 @@ export function claudeRateRecords(timeline, model) {
   return records.sort((a,b) => a.timestamp - b.timestamp);
 }
 
-export function claudeTelemetry(timeline, model, { trustReportedCost = true } = {}) {
+const fast = record => ['fast', 'priority'].includes(record.service_tier);
+export function claudeTelemetry(timeline, model, { trustReportedCost = true, metadata = {} } = {}) {
   const totals = empty();
   for (const { usage } of timeline.turns.values()) for (const key of keys) totals[key] += usage[key];
   for (const record of timeline.requests.values()) if (!timeline.turns.has(record.turn)) for (const key of keys) totals[key] += record.usage[key];
@@ -108,7 +109,10 @@ export function claudeTelemetry(timeline, model, { trustReportedCost = true } = 
     context_window: timeline.context_window, compaction_threshold: null,
     samples: timeline.samples, compactions: timeline.compactions,
     api_estimate: (() => {
-      if (!trustReportedCost || complete.some(turn => turn.sessionCost)) {
+      // A completed turn's dollar charge may include a speed premium. Reprice
+      // its reconciled token counts using the same rates as the live chart.
+      if (!trustReportedCost || standardPricingModel(model) !== model || fast(metadata) || metadata.service_tier_history?.some(fast) ||
+          complete.some(turn => turn.sessionCost || fast(turn)) || [...timeline.requests.values()].some(fast)) {
         const estimate = estimateRequests(claudeRateRecords(timeline, model), model);
         return {...estimate, request_count:timeline.requests.size, billing_source:'provider-token-rates'};
       }

@@ -41,8 +41,12 @@ test('a crashed read-only service restarts without terminating its owner', { tim
     createServer((req,res)=>res.end(JSON.stringify({pid:process.pid}))).listen(Number(process.env.MAZEBENCH_PLAYBACK_PORT),'127.0.0.1');`);
   const probe = createServer(); await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
   const port = probe.address().port; await new Promise(resolve => probe.close(resolve));
-  const reader = await startReaderService(root, 'playback', port);
-  t.after(async () => { reader.close(); await rm(root, { recursive: true, force: true }); });
+  const starting = startReaderService(root, 'playback', port);
+  // Simulate synchronous startup work delaying the loopback connection callback.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1100);
+  const reader = await starting;
+  t.after(async () => { reader?.close(); await rm(root, { recursive: true, force: true }); });
+  assert.ok(reader, 'A slow startup must not make a free reader port look occupied.');
   const waitFor = async previous => {
     for (let i = 0; i < 100; i++) {
       try { const value = await (await fetch(`http://127.0.0.1:${port}`, { signal: AbortSignal.timeout(100) })).json(); if (value.pid !== previous) return value.pid; } catch {}

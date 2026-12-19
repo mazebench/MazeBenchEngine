@@ -84,7 +84,9 @@ export async function benchmarkFetch(url,options={}){
     let failedResponse;
     for (const port of replayChunk ? [8085, 8091] : [8091, 8085]) {
       try {
-        const timeout = replayChunk && port === 8085 ? 10000 : 60000;
+        // A cold reader may need to authenticate a multi-GB journal once.
+        // Starting a second scan on the fallback reader only slows that down.
+        const timeout = replayChunk && port === 8085 && !/[?&]window=/.test(url) ? 10000 : 60000;
         const report = await nativeFetch(`http://${location.hostname}:${port}${url}`, { ...options, signal: options.signal || AbortSignal.timeout(timeout) });
         if (report.ok) return report;
         failedResponse ??= report;

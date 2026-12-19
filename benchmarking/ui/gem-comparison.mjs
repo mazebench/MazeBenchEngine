@@ -236,7 +236,7 @@ export function createGemComparison({ onChange, onSelectionChange, onFocus }) {
     if(loading) { $('.progress-notice').hidden=false; $('.progress-notice').textContent='Loading recorded history…'; }
     $('.gem-chart-note').textContent=settings.axis==='thinking_ms'
       ? 'Thinking time sums completed episodes, including model and network waiting. Fast mode counts at 2× elapsed time. Tool execution and interrupted intervals are excluded.'
-      : 'Lines connect recorded milestones. Token and cost comparisons use recorded responses, including retries; unreported usage is excluded.';
+      : 'Costs and the $2,000 cap use Standard API rates at every speed. Token counts include recorded retries and exclude unreported usage.';
     const edited=chosen.some(run=>fullSeries(run)?.edited);
     $('.gem-adjustment-note').textContent=[settings.axis==='moves'&&settings.metric==='gems'&&edited?'Edited curves shown. Reset curve edits to return to recorded history.':'',...chosen.filter(run=>fullSeries(run)?.exclusion).map(run=>`${displayModelName(run.model)}: ${fullSeries(run).exclusion.room} gem excluded.`)].filter(Boolean).join(' ');
     $('.gem-adjustment-note').hidden=!$('.gem-adjustment-note').textContent;

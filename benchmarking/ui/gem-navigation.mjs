@@ -34,7 +34,7 @@ export function gemFrameIndex(frames, move) {
 export function gemCollectionLocations(locations, run) {
   const gems = locations.map(gem => ({ ...gem, status: "remaining" }));
   let unresolved = 0;
-  for (const action of run.actions || []) {
+  for (const [position, action] of (run.actions || []).entries()) {
     const count = action.gemsCollected || 0;
     if (count <= 0) continue;
     const path = [action.player, ...(action.traversedPositions || [])].filter(Boolean);
@@ -44,7 +44,11 @@ export function gemCollectionLocations(locations, run) {
     const roomGems = action.roomBefore === action.roomAfter
       ? gems.filter(gem => gem.status !== "collected" && gem.room === action.roomAfter) : [];
     const matched = candidates.length === count ? candidates : roomGems.length === count ? roomGems : [];
-    if (matched.length) for (const gem of matched) gem.status = "collected";
+    if (matched.length) for (const gem of matched) {
+      gem.status = "collected";
+      const move = action.index ?? (run.actions.length === run.action_count ? position + 1 : null);
+      if (Number.isSafeInteger(move) && move > 0 && move <= (run.action_count ?? Infinity)) gem.move = move;
+    }
     else {
       unresolved += count;
     }
@@ -52,7 +56,10 @@ export function gemCollectionLocations(locations, run) {
   const mapped = gems.filter(gem => gem.status === "collected").length;
   const incomplete = mapped + unresolved !== (run.gems_collected || 0);
   for (const gem of gems) {
-    if (run.world_revision > 0 || incomplete || (gem.status !== "collected" && unresolved > 0)) gem.status = "unknown";
+    if (run.world_revision > 0 || incomplete || (gem.status !== "collected" && unresolved > 0)) {
+      gem.status = "unknown";
+      delete gem.move;
+    }
   }
   return gems;
 }
@@ -83,4 +90,63 @@ export async function loadWorldGemLocations(fetchJson) {
     }
   }));
   return locations;
+}
+
+// Use the same pinned world as the player, including its stable ledger IDs.
+// The map is 2D, but the identity of a pickup includes the vertical coordinate.
+export function replayGemLocations(world) {
+  const goals = new Set(world.blocks.filter(block => block.roleId === "goal").map(block => block.id));
+  const locations = [];
+  for (const room of world.rooms) {
+    for (const {blockId, x, y, z} of room.objects) {
+      if (!goals.has(blockId)) continue;
+      const key = `${room.fileName}:${x}:${y}:${z}`;
+      locations.push({
+        id: room.gemKeys?.[key] || key, room: room.position.join("x"), z,
+        worldX: room.columnIndex * room.width + x, worldY: room.rowIndex * room.height + y
+      });
+    }
+  }
+  return locations;
+}
+
+export function indexedGemLocations(locations, moves, run) {
+  const incomplete = moves.size !== run.gems_collected || run.world_revision > 0 ||
+    locations.filter(gem => moves.has(gem.id)).length !== moves.size;
+  return locations.map(gem => {
+    if (incomplete) return {...gem, status: "unknown"};
+    const move = moves.get(gem.id);
+    if (move === undefined) return {...gem, status: "remaining"};
+    if (!Number.isSafeInteger(move) || move < 1 || move > run.action_count) return {...gem, status: "unknown"};
+    return {...gem, status: "collected", move};
+  });
+}
+
+// Adjacent cells can be only one CSS pixel apart. Separate overlapping
+// diamonds just enough to keep both targets reachable, even on a small map.
+export function layoutGemMarkers(gems, {offsetX, offsetY, minX, minY, cell}) {
+  const markers = gems.map(gem => {
+    const x = offsetX + (gem.worldX - minX + .5) * cell;
+    const y = offsetY + (gem.worldY - minY + .5) * cell;
+    return {gem, x, y, originX:x, originY:y};
+  });
+  for (let pass = 0; pass < 8; pass++) {
+    let changed = false;
+    for (let i = 0; i < markers.length; i++) {
+      const a = markers[i];
+      for (let j = i + 1; j < markers.length; j++) {
+        const b = markers[j];
+        const dx = b.x - a.x, dy = b.y - a.y, distance = Math.hypot(dx, dy);
+        if (distance >= 15.99) continue;
+        const offset = (16 - distance) / 2;
+        const x = distance ? offset * dx / distance : offset;
+        const y = distance ? offset * dy / distance : 0;
+        a.x -= x; a.y -= y;
+        b.x += x; b.y += y;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  return markers;
 }
