@@ -43,20 +43,14 @@ function recordUsage(timeline, record, timestamp) {
   if (finite(record.thread_token_usage?.total_tokens)) timeline.total_tokens = record.thread_token_usage.total_tokens;
 }
 
-export function tokenBilling(timeline, model, metadata = {}) {
+export function tokenBilling(timeline, model) {
   const totals = { input_tokens: 0, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 0, total_tokens: 0 };
   for (const usage of timeline.usage_records.values()) {
     for (const key of Object.keys(totals)) if (key in usage) totals[key] += usage[key];
   }
   totals.total_tokens = totals.input_tokens + totals.output_tokens;
-  const history = [...metadata.service_tier_history || []].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  const records = [...timeline.usage_records.values()].map(usage => {
-    let tier = metadata.service_tier || 'standard';
-    for (const change of history) if (Date.parse(change.at) <= usage.timestamp) tier = change.service_tier || 'standard';
-    return { ...usage, service_tier: usage.service_tier || tier };
-  });
   return { totals: timeline.usage_records.size ? totals : null,
-    api_estimate: estimateRequests(records, model, { service_tier: metadata.service_tier || 'standard' }) };
+    api_estimate: estimateRequests(timeline.usage_records.values(), model) };
 }
 
 export function consumeTokenEvent(timeline, event) {
@@ -230,7 +224,7 @@ export class TokenTelemetry {
     } finally { await handle.close(); }
     const timeline = cached.timeline;
     if (isDeepSeek) {
-      const billing = tokenBilling(timeline, metadata.model, metadata);
+      const billing = tokenBilling(timeline, metadata.model);
       return deepseekTelemetry(timeline, billing, Boolean(deepseekFile));
     }
     if (isPrime) return primeTelemetry(timeline, metadata);
@@ -239,7 +233,7 @@ export class TokenTelemetry {
     if (isAntigravity) return antigravityTelemetry(timeline, metadata.model);
     if (isMessagesProvider) {
       const connectedGrok = metadata.provider === 'grok-build' && metadata.connection_id && metadata.connection_id !== 'grok-subscription';
-      const telemetry = claudeTelemetry(timeline, metadata.model, { trustReportedCost: !connectedGrok });
+      const telemetry = claudeTelemetry(timeline, metadata.model, { trustReportedCost: !connectedGrok, metadata });
       return telemetry;
     }
     const latest = timeline.samples.at(-1);
@@ -248,7 +242,7 @@ export class TokenTelemetry {
       context_window: timeline.context_window ?? limits.context_window,
       current_tokens: latest?.tokens ?? null, updated_at: latest?.timestamp ?? null,
       total_tokens: timeline.total_tokens,
-      ...tokenBilling(timeline, metadata.model, metadata),
+      ...tokenBilling(timeline, metadata.model),
       samples: timeline.samples, compactions: timeline.compactions
     };
   }

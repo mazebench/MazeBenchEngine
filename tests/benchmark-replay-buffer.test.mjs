@@ -62,3 +62,83 @@ test('buffer route is read-only and passes cursor data without weakening the loc
   const response=await fetch(url);assert.equal(response.status,200);assert.equal((await response.json()).complete,false);assert.equal(cursor.after,'15');assert.equal(cursor.epoch,'abc');
   assert.equal((await fetch(url,{method:'POST'})).status,405);assert.equal((await fetch(url,{headers:{Origin:'https://example.com'}})).status,403);
 });
+
+test('independent replay pages seek across undo, follow appends and preserve the signed journal', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'mazebench-pages-'));
+  t.after(() => rm(directory, {recursive:true, force:true}));
+  const root = path.resolve(import.meta.dirname, '..');
+  const runtime = await BenchmarkGameRuntime.create(root, directory, {startRoom:'HxI', actionLimit:200});
+  await writeFile(path.join(directory,'run.json'), JSON.stringify({
+    start_room:'HxI', integrity:await createRunIntegrity(root, directory, {})
+  }));
+  await runtime.persist();
+  await runtime.enableIncremental();
+  for (let i=0; i<126; i++) await runtime.apply(i%2 ? 'camera left' : 'camera right');
+  await runtime.apply('right');
+  await runtime.apply('undo');
+  const reader = new PlaybackReplay(root);
+  t.after(() => reader.close());
+  const last = await reader.chunk(directory,{window:'live'});
+  assert.equal(last.from,128);
+  assert.deepEqual(last.movie.clips.map(c=>c.move),[128]);
+  assert.equal(last.movie.clips[0].start,0);
+  assert.equal(last.movie.clips[0].label,'undo');
+  assert.equal(reader.cache.size,0);
+  await runtime.apply('reset');
+  await runtime.apply('camera right');
+  const extended = await reader.chunk(directory,{window:129,epoch:last.epoch});
+  assert.equal(extended.world,undefined);
+  assert.deepEqual(extended.movie.clips.map(c=>c.move),[128,129,130]);
+  assert.deepEqual(extended.movie.clips[0],last.movie.clips[0]);
+  const first = await reader.chunk(directory,{window:0,epoch:last.epoch});
+  assert.equal(first.action_count,127);
+  assert.equal(first.total_action_count,130);
+  assert.equal(first.complete,false);
+  assert.equal(first.movie.clips[0].label,'initial');
+  const head=verifyJournal(directory);
+  const full=await reader.movie(directory);
+  assert.deepEqual(first.movie.clips,full.movie.clips.slice(0,128));
+  for(const clip of extended.movie.clips){
+    const original=full.movie.clips[clip.move];
+    assert.equal(clip.start+first.movie.duration,original.start);
+    assert.deepEqual(clip.asciiFrames,original.asciiFrames);
+    assert.deepEqual(clip.moving,original.moving);
+    const geometry=(movie,c)=>movie.layouts[c.layout].map(id=>movie.templates[id]);
+    assert.deepEqual(geometry(extended.movie,clip),geometry(full.movie,original));
+  }
+  assert.equal(verifyJournal(directory).hmac,head.hmac);
+  const {exportMovie}=await import('../benchmarking/ui/replay-export.mjs');
+  const assembled=await exportMovie({size:128,get:async move=>move<128?first:extended},129,new AbortController().signal,()=>{});
+  assert.equal(assembled.clips.length,130);
+  assert.equal(assembled.duration,full.movie.clips[130].start);
+  assert.deepEqual(assembled.layouts[assembled.clips[129].layout].map(id=>assembled.templates[id]),
+    full.movie.layouts[full.movie.clips[129].layout].map(id=>full.movie.templates[id]));
+  const file=path.join(directory,'journal',head.generation,'entries.jsonl');
+  const journal=await readFile(file,'utf8');
+  await writeFile(file,journal.replace('"camera right"','"camera wrong"'));
+  await assert.rejects(reader.chunk(directory,{window:0}),/verification|integrity|authenticated/i);
+});
+
+test('replay index retains pickup moves across sorted ledger insertions, appends and undo', async t => {
+  const {createJournal}=await import('../benchmarking/storage/journal.mjs');
+  const {indexReplay}=await import('../benchmarking/replay-window-index.mjs');
+  const directory=await mkdtemp(path.join(tmpdir(),'mazebench-gem-moves-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  await createRunIntegrity(path.resolve(import.meta.dirname,'..'),directory,{});
+  const state={actionCount:0,actions:[],gemsCollected:[],visitedRooms:[]};
+  const writer=await createJournal(directory,state,{action_count:0},{});
+  const add=async (action,gems)=>{
+    const index=++state.actionCount;
+    state.actions.push({index,action});
+    state.gemsCollected=gems;
+    await writer.commit(state,{action_count:index},{});
+  };
+  await add('right',['c']);
+  const initial=await indexReplay(directory,verifyJournal(directory));
+  await add('left',['a','b','c']);
+  await add('undo',['a','b','c']);
+  const extended=await indexReplay(directory,verifyJournal(directory),initial);
+  assert.deepEqual([...initial.gemMoves],[['c',1]]);
+  assert.deepEqual([...extended.gemMoves],[['c',1],['a',2],['b',2]]);
+  assert.deepEqual((await indexReplay(directory,verifyJournal(directory))).gemMoves,extended.gemMoves);
+});

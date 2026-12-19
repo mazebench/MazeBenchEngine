@@ -22,7 +22,7 @@ test('Terra uses official cache, write, Fast and per-request long-context prices
   assert.equal(estimateRequests([usage], 'gpt-6.1-terra', { price: null }).usd, null);
 });
 
-test('Terra speed changes and repeated compaction records never reprice earlier responses', () => {
+test('mixed speeds and repeated compaction records use Standard rates once per response', () => {
   const timeline = createTokenTimeline();
   const usage = { input_tokens: 200000, cached_input_tokens: 100000, output_tokens: 10000 };
   const first = { response_id: 'one', usage };
@@ -34,8 +34,33 @@ test('Terra speed changes and repeated compaction records never reprice earlier 
   ] });
   assert.equal(result.totals.input_tokens, 400000);
   assert.equal(result.api_estimate.request_count, 2);
-  assert(Math.abs(result.api_estimate.usd - .465) < 1e-12);
-  assert.deepEqual(result.api_estimate.service_tiers, ['standard', 'fast']);
+  assert(Math.abs(result.api_estimate.usd - .31) < 1e-12);
+  assert.deepEqual(result.api_estimate.service_tiers, ['standard']);
+  assert.equal(result.api_estimate.rates_per_million.input, 1);
+  assert.match(result.api_estimate.basis, /Standard/);
+});
+
+test('benchmark totals ignore explicit priority pricing but keep cache and context rates', () => {
+  for (const model of ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-5.6']) {
+    const records = ['fast', 'priority'].map((service_tier, i) => ({
+      service_tier, input_tokens: 200000 + i * 100000, cached_input_tokens: 100000, output_tokens: 10000
+    }));
+    const result = estimateRequests(records, model, {service_tier:'fast'});
+    assert.equal(result.usd, records.reduce((total, usage) => total + requestApiCost(model, usage), 0));
+    assert.equal(result.rates_per_million.cached_input, pricingFor(model).rates[1]);
+    assert.deepEqual(result.service_tiers, ['standard']);
+    assert.equal(records[1].service_tier, 'priority');
+  }
+});
+
+test('speed variants use their standard model rates while the price list retains both speeds', () => {
+  const usage = {input_tokens: 1000, output_tokens: 100};
+  for (const [fast, standard] of [['k3.1-pro-highspeed', 'k3.1-pro'], ['grok-4.7-build-fast', 'grok-4.7']]) {
+    const result = estimateRequests([usage], fast);
+    assert.equal(result.model, fast);
+    assert.equal(result.usd, requestApiCost(standard, usage));
+    assert.ok(requestApiCost(fast, usage) > result.usd);
+  }
 });
 
 test('pricing inventory includes unpriced and historical models, preserves route prices and flags missing cache rates', () => {

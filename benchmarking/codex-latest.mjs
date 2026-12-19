@@ -69,7 +69,7 @@ export async function validateCodexInstallation(root, executable) {
     await writeFile(preload, `import { inspectCodex, codexBinaryDigest, VERIFIED_CODEX_VERSIONS } from ${JSON.stringify(pathToFileURL(path.join(source, 'benchmarking/v1/codex-installation.mjs')).href)};\nconst candidate=inspectCodex(process.env.MAZEBENCH_CODEX_BIN);\nif(candidate.version!==${JSON.stringify(installed.version)}||codexBinaryDigest(candidate.executable)!==${JSON.stringify(hash)})throw Error('Candidate changed');\nVERIFIED_CODEX_VERSIONS.add(candidate.version);\n`, { mode: 0o600 });
     const options = { cwd: source, env: { ...process.env, MAZEBENCH_CODEX_BIN: installed.executable }, timeout: 240000, maxBuffer: 4 * 1024 * 1024 };
     const wire = await execute(process.execPath, ['--import', preload, validations[0]], options);
-    const tests = await execute(process.execPath, ['--import', preload, '--test', '--test-name-pattern', '^(?!real Claude Code)', ...validations.slice(1)], options);
+    const tests = await execute(process.execPath, ['--import', preload, '--test', '--test-skip-pattern', '^real Claude Code', ...validations.slice(1)], options);
     assert.equal(codexBinaryDigest(installed.executable), hash, 'Candidate changed during validation.');
     await mkdir(codexInstallations, { recursive: true, mode: 0o700 });
     await writeFile(path.join(codexInstallations, hash + '.validation.log'), wire.stdout + wire.stderr + tests.stdout + tests.stderr, { mode: 0o600 });

@@ -2,6 +2,28 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runCardValues } from '../benchmarking/ui/run-library.mjs';
 
+test('offline replay keeps the last ASCII observation in a fitted preformatted grid', async t => {
+  const { window, location, document } = globalThis;
+  t.after(() => Object.assign(globalThis, { window, location, document }));
+  globalThis.window = { fetch };
+  globalThis.location = { hostname: 'localhost' };
+  globalThis.document = { createElement: tag => ({ tag }) };
+  const { RunReplayPlayer } = await import('../benchmarking/ui/replay-player.mjs');
+  const level = '  A   W \nW      W\n        ';
+  const ascii = { style: {}, replaceChildren(child) { this.child = child; } };
+  const player = Object.assign(Object.create(RunReplayPlayer.prototype), {
+    mode: 'ascii', ascii, run: { display: { level } }, pause() {},
+    stage: { clientWidth: 840, clientHeight: 650 },
+    notice: { classList: { add() {} }, querySelector: () => ({}) },
+  });
+  player.fail(new Error('Offline'));
+  assert.deepEqual(ascii.child, { tag: 'pre', textContent: level });
+  const initialSize = parseFloat(ascii.style.fontSize);
+  player.stage.clientHeight = 340;
+  player.fitAscii();
+  assert.ok(parseFloat(ascii.style.fontSize) < initialSize);
+});
+
 test('context and thinking charts use independently upgradeable report readers with owner fallback', async t => {
   const previousWindow = globalThis.window, previousLocation = globalThis.location;
   t.after(() => { globalThis.window = previousWindow; globalThis.location = previousLocation; });
@@ -126,4 +148,52 @@ test('browser routes reads and controls to the owning companion across recovery 
     assert.equal(calls.at(-1).url, 'http://localhost:8083/api/benchmark/v1/runs/run-fixture/pause');
     assert.equal(calls.at(-1).options, options);
   }
+});
+
+test('replay pages keep the playhead on failure, retry and ignore superseded seeks', async t => {
+  const {window,location,sessionStorage}=globalThis;
+  t.after(()=>Object.assign(globalThis,{window,location,sessionStorage}));
+  globalThis.window={fetch};
+  globalThis.location={hostname:'localhost'};
+  const storage=new Map();
+  globalThis.sessionStorage={getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)};
+  const {RunReplayPlayer}=await import('../benchmarking/ui/replay-player.mjs');
+  const {ReplayPages,saveReplayMove,savedReplayMove}=await import('../benchmarking/ui/replay-pages.mjs');
+  saveReplayMove('test','original',57999);
+  assert.equal(savedReplayMove('test',{history_epoch:'original',action_count:70000}),57999);
+  assert.equal(savedReplayMove('test',{history_epoch:'new',action_count:70000}),null);
+  saveReplayMove('test','original',null);
+  assert.equal(savedReplayMove('test',{history_epoch:'original',action_count:70000}),null);
+
+  const makePage=from=>({from,windowSize:128,epoch:'original',action_count:from+127,movie:{clips:[{move:from}]}});
+  const first=makePage(57600),pages=new ReplayPages('/chunk',first);
+  const player=Object.assign(Object.create(RunReplayPlayer.prototype),{
+    pages,movie:first.movie,time:75,actionCount:first.action_count,totalActions:70000,
+    pause(){this.playing=false;},fail(error){this.failure=error;},
+    showPage(page,position){this.movie=page.movie;this.position=position;this.pendingSeek=null;},
+    transport(){},updateBuffer(){}
+  });
+  let attempts=0;
+  pages.fetchPage=async()=>{attempts++;throw new Error('Connection interrupted');};
+  player.pageRequest={move:1000,position:1000,retries:0};
+  await player.loadPages();
+  assert.equal(attempts,2);
+  assert.match(player.failure.message,/interrupted/);
+  assert.equal(player.movie,first.movie);
+  assert.equal(player.time,75);
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  pages.fetchPage=async move=>{
+    if(move===1000)await held;
+    return pages.remember(makePage(Math.floor(move/128)*128));
+  };
+  player.pageRequest={move:1000,position:1000,retries:0};
+  const earlier=player.loadPages();
+  player.goToPage(43001.5);
+  release();
+  await earlier;
+  assert.equal(player.position,43001.5);
+  for(let move=0;move<70000;move+=4000)await pages.get(move);
+  assert.equal(pages.cache.size,3);
+  assert.equal(pages.pending.size,0);
 });

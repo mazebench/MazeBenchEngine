@@ -316,3 +316,34 @@ summary::-webkit-details-marker { display: none; }
   .compact-run .run-replay-toolbar { gap: 6px; padding: 6px 8px; }
   .compact-run .run-replay-source { font-size: 10px; }
 }
+
+/* The canvas uses device pixels. Position keyboard and pointer targets in CSS
+   percentages of the same drawing surface so resizing keeps them aligned. */
+.gem-map-surface { position: relative; width: 100%; }
+.gem-map-surface .gem-map-target {
+  position: absolute; transform: translate(-50%, -50%); padding: 0; margin: 0;
+  width: 16px; height: 16px; min-height: 0; min-width: 0; border-radius: 50%;
+  background: transparent; border: 0; cursor: pointer;
+}
+.gem-map-surface .gem-map-target:is(:hover, :focus-visible) {
+  z-index: 1; outline: 1.5px solid #72f1a5; background: #72f1a522;
+}
+.gem-map-target:is(:hover, :focus-visible)::after {
+  content: attr(data-label); pointer-events: none; white-space: nowrap;
+  position: absolute; left: calc(100% + 5px); top: 50%; transform: translateY(-50%);
+  border: 1px solid #72f1a54d; background: #101c19; color: #abf7c9;
+  border-radius: 6px; padding: 5px 8px; font-size: 11px; font-weight: 500;
+  box-shadow: 0 3px 10px #0008;
+}
+.gem-map-target.align-left::after { left: auto; right: calc(100% + 5px); }
+.run-replay-gem {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 7px 12px 7px 18px; border-top: 1px solid var(--line);
+  color: #91edb9; background: #72f1a507; font-variant-numeric: tabular-nums;
+}
+.run-replay-gem[hidden] { display: none; }
+.run-replay-gem span { margin-right: auto; font-weight: 550; }
+.run-replay-gem button { color: var(--text); min-height: 29px; }
+.run-replay-gem button:not([data-command=gem-close]) { background: #ffffff0d; padding: 0 10px; }
+.run-replay-gem button:not([data-command=gem-close]):hover { background: #ffffff1a; }
+.run-replay-gem [data-command=gem-close] { color: var(--muted); font-size: 18px; }

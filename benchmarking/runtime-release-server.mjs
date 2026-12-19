@@ -19,6 +19,7 @@ import { GeminiAsciiAutoRecovery, GeminiVisionAutoRecovery } from './gemini-visi
 import { GrokVisionAutoRecovery } from './grok-vision-auto-recovery.mjs';
 import { resumeExclusively } from './storage/resume-lock.mjs';
 import { installClaudeOutputLimit } from './claude-output-limit.mjs';
+import { installCodexMcpResources } from './codex-mcp-resources.mjs';
 import { RunLibrary } from './run-library.mjs';
 import { currentCodexCommand } from './codex-latest.mjs';
 
@@ -49,6 +50,7 @@ export function createRuntimeReleaseServer(root, { port = 8090, upstreamPort } =
         ownerRoot: path.join(records, 'owners'), recordsRoot: path.join(records, 'ascii'), catalog };
       const transientOwners = path.join(records, 'transient-owners');
       const ascii = new CatalogSupervisor(releaseRoot, options);
+      installCodexMcpResources(ascii, await importAt(releaseRoot, 'benchmarking/v1/supervisor.mjs'));
       const visionOptions = { ...options, recordsRoot: path.join(records, 'vision') };
       const vision = new VisionSupervisor(releaseRoot, visionOptions), providers = new ProviderVisionSupervisor(releaseRoot, visionOptions);
       const prime = new Prime(releaseRoot, { ...options, directStateRoot: path.join(records, 'prime-state') });

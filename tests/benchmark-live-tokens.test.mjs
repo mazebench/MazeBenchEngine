@@ -39,6 +39,15 @@ test('completed Claude turn costs replace active estimates without adding usage 
   assert.equal(r.totals.input_tokens, 2000); assert.equal(r.totals.cached_input_tokens, 1800);
   assert(Math.abs(r.api_estimate.usd - (.123 + requestApiCost('claude-opus-5-5', { input_tokens: 1000, cached_input_tokens: 900, output_tokens: 50 }))) < 1e-12);
 });
+test('Fast Claude estimates use reconciled Standard token rates even after a dollar total arrives', () => {
+  const t = createClaudeTimeline(), base = { _received_at: '2026-10-23T00:00:00Z', _turn_id: 'turn1' };
+  const usage = { input_tokens: 100, cache_read_input_tokens: 900, output_tokens: 50, speed: 'fast' };
+  consumeClaudeEvent(t, { ...base, type: 'assistant', message: { id: 'request1', usage } });
+  consumeClaudeEvent(t, { ...base, type: 'result', usage, total_cost_usd: .123 });
+  const { api_estimate } = claudeTelemetry(t, 'claude-opus-5-5');
+  assert.equal(api_estimate.billing_source, 'provider-token-rates');
+  assert.equal(api_estimate.usd, requestApiCost('claude-opus-5-5', { input_tokens: 1000, cached_input_tokens: 900, output_tokens: 50 }));
+});
 test('Antigravity input already includes cache and output already includes thinking', () => {
   const t = createAntigravityTimeline(), e = { _received_at: '2026-10-23T00:00:00Z', step_update: { state: 'DONE', step_type: 'agent_response', conversation_id: 'c', step_index: 1,
     usage: { input_tokens: 4394, cache_read_tokens: 2319, output_tokens: 2664, thinking_tokens: 2209, total_tokens: 7058 } } };

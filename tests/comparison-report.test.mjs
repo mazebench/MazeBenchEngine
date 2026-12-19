@@ -40,11 +40,20 @@ test('weighted thinking progress uses completed episodes and works without token
     [{x:0,y:1}, {x:3000,y:2}, {x:3750,y:2}]);
   assert.equal(comparisonSeries(summary, []).unavailable.thinking_ms, 'No completed thinking episodes recorded');
 });
-test('per-response prices use historical speed and reported provider cost',()=>{
+test('comparison uses Standard rates at each timestamp across mixed and explicit speeds',()=>{
  const seen=[];
- const series=comparisonSeries(summary,[record(1),record(3),record(5,{cost_usd:.02})],{model:'test',service_tier_history:[{at:'2026-01-01T00:00:00Z',service_tier:'standard'},{at:'2026-01-01T00:00:02Z',service_tier:'fast'}]}, {priceFor:(_model,_at,tier)=>{seen.push(tier);return {rates:[1,0,1,tier==='fast'?20:10]};}});
- assert.deepEqual(seen,['standard','fast']);
- assert.ok(series.performance.at(-1).cost_usd>.02);
+ const records=[record(1),record(3),{...record(5),service_tier:'priority'}];
+ const series=comparisonSeries(summary,records,{model:'test',service_tier:'fast',service_tier_history:[{at:'2026-01-01T00:00:00Z',service_tier:'standard'},{at:'2026-01-01T00:00:02Z',service_tier:'fast'}]}, {priceFor:(_model,at,tier)=>{seen.push([at,tier]);return {rates:[1,0,1,10]};}});
+ assert.deepEqual(seen,records.map(r=>[r.timestamp,'standard']));
+ assert.ok(Math.abs(series.performance.at(-1).cost_usd-.00036)<1e-12);
+ const prime=comparisonSeries(summary,[record(5,{cost_usd:.02})],{model:'test',provider:'prime-agent'});
+ assert.equal(prime.performance.at(-1).cost_usd,.02);
+});
+test('the dollar cap uses Standard prices even for a Fast run',()=>{
+ const records=[1,3,5].map(second=>record(second,{input_tokens:0,cached_input_tokens:0,output_tokens:20_000_000}));
+ const series=comparisonSeries(summary,records,{model:'gpt-6-astra',service_tier:'fast'});
+ assert.deepEqual(series.performance.slice(1,4).map(p=>p.cost_usd),[1000,2000,3000]);
+ assert.equal(capRunHistory(series).performance.at(-1).responses,2);
 });
 test('cost scale supports fractions and chart uses diagonal segments',()=>{
  const axis=scale(.0034,5);

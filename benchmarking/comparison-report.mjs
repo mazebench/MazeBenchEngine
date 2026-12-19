@@ -1,4 +1,4 @@
-import { requestApiCost } from './token-pricing.mjs';
+import { benchmarkPrice, requestApiCost } from './token-pricing.mjs';
 
 const count = value => Number.isFinite(value) && value >= 0;
 
@@ -42,14 +42,13 @@ export function comparisonSeries(summary, records, metadata = {}, priceOptions =
   const usage = records.filter(r => Number.isFinite(r.timestamp) && count((r.usage || r).input_tokens) && count((r.usage || r).output_tokens)).sort((a,b) => a.timestamp-b.timestamp);
   const performance = usage.length ? [{ ...initial, responses: 0, input_tokens_uncached: 0, total_tokens: 0, cost_usd: 0 }] : [];
   let responses = 0, input = 0, total = 0, cost = 0, cursor = 0, action;
-  const tiers = [...metadata.service_tier_history || []].sort((a,b) => Date.parse(a.at)-Date.parse(b.at));
   for (const record of usage) {
     while (cursor < timed.length && timed[cursor].timestamp <= record.timestamp) action = timed[cursor++];
     const u = record.usage || record;
-    let tier = metadata.service_tier || 'standard';
-    for (const change of tiers) if (Date.parse(change.at) <= record.timestamp) tier = change.service_tier || 'standard';
-    const dollars = count(u.cost_usd) ? u.cost_usd : requestApiCost(record.model || metadata.model, u,
-      { ...priceOptions, timestamp: record.timestamp, service_tier: record.service_tier || tier });
+    const model = record.model || metadata.model;
+    // Prime is Standard-only and can report authoritative per-response costs.
+    const dollars = metadata.provider === 'prime-agent' && count(u.cost_usd) ? u.cost_usd
+      : requestApiCost(model, u, { price: benchmarkPrice(model, record.timestamp, priceOptions) });
     if (!record.usage_adjustment) responses++;
     input += Math.max(0, u.input_tokens - (u.cached_input_tokens || 0)); total += u.input_tokens + u.output_tokens;
     cost = cost === null || dollars === null ? null : cost + dollars;

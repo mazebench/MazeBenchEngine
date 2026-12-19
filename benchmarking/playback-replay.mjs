@@ -8,11 +8,12 @@ import { POLICY as PROVIDER_VISION_POLICY, verifyProviderVisionIntegrity } from 
 import { verifyRunIntegrity, verifyCheckpoint } from './v1/integrity.mjs';
 import { readCheckpointJson } from './v1/checkpoint-json.mjs';
 import { verifyJournal, isIncremental } from './storage/journal.mjs';
-import { V2_WORLD_FORMAT } from '../render/v1/voxel-world-v2.mjs';
+import { ReplayWindows, replayWorld } from './replay-windows.mjs';
 import { RecordedReplayBuilder } from './recorded-replay.mjs';
 import { openAsciiReplay, readAsciiReplayHistory } from './ascii-replay-source.mjs';
 
 export class PlaybackReplay {
+  windows = new ReplayWindows();
   constructor(root) { this.root = root; this.cache = new Map(); this.loading = new Map(); }
   async movie(directory, {limit = Infinity} = {}) {
     if (this.loading.has(directory)) return this.loading.get(directory);
@@ -20,6 +21,10 @@ export class PlaybackReplay {
     try { return await task; } finally { this.loading.delete(directory); }
   }
   async chunk(directory, cursor = {}) {
+    if (cursor.window != null) {
+      const page = await this.windows.chunk(this.root, directory, cursor);
+      if (page) return page;
+    }
     const limit = Math.max(1,Math.min(256,Math.floor(Number(cursor.limit)||128)));
     const value = await this.movie(directory,{limit});
     const {sliceReplayChunk} = await import('./replay-chunks.mjs');
@@ -40,11 +45,7 @@ export class PlaybackReplay {
     if (!entry || entry.value.epoch !== epoch || entry.value.action_count > count) {
       const source = vision ? null : await openAsciiReplay(this.root,directory,metadata);
       const runtime = vision ? await VisionRuntime.open(this.root,directory) : source.runtime, assets = runtime.assets;
-      const rooms = assets.rooms.map(room => assets.liveWorld?.room(room.fileName,0) || room);
-      const world = {storageFormat:V2_WORLD_FORMAT,columns:[...new Set(rooms.map(room=>room.position[0]))].sort(),rows:[...new Set(rooms.map(room=>room.position[1]))].sort(),
-        roomWidth:assets.roomWidth,roomHeight:assets.roomHeight,rooms,blocks:assets.blocks,
-        asciiRenderer: manifest.files?.['engine/v1/ascii-v2.json'] ? 2 : 1,
-        ...(manifest.configuration?.character_seed ? {characterSeed:manifest.configuration.character_seed} : {})};
+      const world = replayWorld(assets, manifest);
       entry = {source,runtime,world,builder:new RecordedReplayBuilder(world),value:{epoch,action_count:-1}};
     } else if (vision && entry.runtime.internal.actionCount !== count) entry.runtime = await VisionRuntime.open(this.root,directory);
     else if (!vision && entry.source.saved.actionCount !== count) entry.source.saved = await readAsciiReplayHistory(directory);
@@ -78,5 +79,5 @@ export class PlaybackReplay {
       return entry.value;
     } catch(error) {this.cache.delete(directory);throw error;}
   }
-  async close() {await Promise.allSettled(this.loading.values());this.cache.clear();}
+  async close() {await Promise.allSettled([...this.loading.values(), ...this.windows.loading.values()]);this.cache.clear();this.windows.indexes.clear();}
 }

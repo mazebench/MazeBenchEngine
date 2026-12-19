@@ -5,7 +5,7 @@ import { createOverviewCharts } from "./run-overview.mjs";
 import { codingMode, isPrimeDirect } from "../capabilities.mjs";
 import { heatmapVisits } from "./heatmap.mjs";
 import { modelLabel } from "./model-label.mjs";
-import { gemReplayFrames, gemFrameIndex, loadWorldGemLocations, gemCollectionLocations } from "./gem-navigation.mjs";
+import { gemReplayFrames, gemFrameIndex, loadWorldGemLocations, gemCollectionLocations, replayGemLocations, indexedGemLocations, layoutGemMarkers } from "./gem-navigation.mjs";
 import { runTabVisible } from "./run-tabs.mjs";
 import { benchmarkFetch } from "./benchmark-api.mjs";
 import { rateLimitDetails, formatRateLimit } from "../run-errors.mjs";
@@ -43,6 +43,11 @@ const gemMapControls = document.createElement("div");
 gemMapControls.className = "gem-map-controls";
 gemMapControls.innerHTML = '<button type="button" id="heatmap-gems" aria-pressed="false">◇ Show gems</button><div class="gem-map-legend" hidden><span class="gem-collected"></span><span class="gem-remaining"></span><span class="gem-unknown"></span></div><span class="gem-map-note" role="status"></span>';
 elements.heatmap.closest(".canvas-wrap").before(gemMapControls);
+const gemSurface = document.createElement("div");
+gemSurface.className = "gem-map-surface";
+elements.heatmap.before(gemSurface);
+gemSurface.append(elements.heatmap);
+const gemTargets = new Map();
 const gemMapButton = gemMapControls.querySelector("button");
 const gemMapNote = gemMapControls.querySelector(".gem-map-note");
 const gemMapLegend = gemMapControls.querySelector(".gem-map-legend");
@@ -217,9 +222,19 @@ async function refreshGemCollections() {
   if (gemCollectionPending) { await gemCollectionPending; return refreshGemCollections(); }
   gemMapNote.textContent = "Loading gem collections…";
   gemCollectionPending = (async () => {
-    const run = await api(`/api/benchmark/v1/runs/${encodeURIComponent(runId)}`);
-    if (run.history_epoch !== currentRun.history_epoch) return;
-    gemMarkers = gemCollectionLocations(gemLocations, run);
+    let run = currentRun;
+    const pages = replayPlayer?.pages;
+    if (pages?.gemMoves && pages.epoch === run.history_epoch) {
+      // When watching an older move, a live pickup may be newer than our
+      // cached pages. Fetch its index without changing the playhead.
+      if (pages.gemMoves.size < run.gems_collected) await pages.get(run.action_count);
+      if (pages !== replayPlayer.pages || run.history_epoch !== currentRun.history_epoch) return;
+      gemMarkers = indexedGemLocations(gemLocations, pages.gemMoves, run);
+    } else {
+      run = await api(`/api/benchmark/v1/runs/${encodeURIComponent(runId)}`);
+      if (run.history_epoch !== currentRun.history_epoch) return;
+      gemMarkers = gemCollectionLocations(gemLocations, run);
+    }
     gemCollectionKey = `${run.history_epoch}:${run.gems_collected}:${run.world_revision || 0}`;
     for (const [status, symbol, label] of [["collected", "◆", "collected"], ["remaining", "◇", "uncollected"], ["unknown", "?", "uncertain"]]) {
       const count = gemMarkers.filter(gem => gem.status === status).length;
@@ -227,9 +242,7 @@ async function refreshGemCollections() {
       item.textContent = `${symbol} ${count} ${label}`;
       item.hidden = status === "unknown" && count === 0;
     }
-    gemMapNote.textContent = gemMarkers.some(gem => gem.status === "unknown")
-      ? "Current map · some historical collections cannot be matched exactly"
-      : "Current world map";
+    updateGemHint();
   })();
   try { await gemCollectionPending; }
   finally { gemCollectionPending = null; }
@@ -352,6 +365,48 @@ function heatColor(fraction) {
   return `rgb(${channel(0)}, ${channel(1)}, ${channel(2)})`;
 }
 
+function updateGemHint() {
+  const canJump = gemMarkers.some(gem => gem.move);
+  const uncertain = gemMarkers.some(gem => gem.status === "unknown");
+  gemMapNote.textContent = [
+    canJump ? "Click a green gem to replay its pickup." : "",
+    uncertain ? "Some pickups couldn’t be matched." : ""
+  ].filter(Boolean).join(" ");
+}
+
+function updateGemTargets(markers, width, height) {
+  const active = new Set();
+  for (const {gem, x, y} of markers) {
+    if (gem.status !== "collected" || !gem.move) continue;
+    const id = gem.id ?? `${gem.worldX},${gem.worldY},${gem.z}`;
+    active.add(id);
+    let button = gemTargets.get(id);
+    if (!button) {
+      button = document.createElement("button");
+      button.type = "button";
+      button.className = "gem-map-target";
+      gemSurface.append(button);
+      gemTargets.set(id, button);
+    }
+    const label = `${gem.room} · move ${standardNumbers.format(gem.move)}`;
+    button.setAttribute("aria-label", `Replay gem pickup in ${label}`);
+    button.dataset.label = label;
+    button.style.left = `${100 * x / width}%`;
+    button.style.top = `${100 * y / height}%`;
+    button.classList.toggle("align-left", x > width / 2);
+    button.onclick = () => {
+      if (!showGemLocations || !replayPlayer?.movie) return;
+      replayPlayer.seekGem(gem);
+    };
+  }
+  for (const [id, button] of gemTargets) {
+    if (!active.has(id)) {
+      button.remove();
+      gemTargets.delete(id);
+    }
+  }
+}
+
 function drawHeatmap(positions, toolsEnabled, currentPosition) {
   const { context, width, height } = setCanvasSize(elements.heatmap);
   context.clearRect(0, 0, width, height);
@@ -361,7 +416,7 @@ function drawHeatmap(positions, toolsEnabled, currentPosition) {
   const total = valid.reduce((sum, point) => sum + (point.count || 1), 0);
   elements["heatmap-count"].textContent = `${formatNumber(total)} visit${total === 1 ? "" : "s"}`;
   const gems = showGemLocations ? gemMarkers : [];
-  if (!valid.length && !gems.length) return;
+  if (!valid.length && !gems.length) { updateGemTargets([]); return; }
 
   const counts = new Map();
   for (const position of valid) {
@@ -416,9 +471,14 @@ function drawHeatmap(positions, toolsEnabled, currentPosition) {
     );
   }
   // Diamond markers stay legible even when a world tile is smaller than a pixel.
-  for (const gem of gems) {
-    const x = offsetX + (gem.worldX - minX + 0.5) * cell;
-    const y = offsetY + (gem.worldY - minY + 0.5) * cell;
+  const markers = layoutGemMarkers(gems, {offsetX, offsetY, minX, minY, cell});
+  updateGemTargets(markers, width, height);
+  for (const {gem, x, y, originX, originY} of markers) {
+    if (Math.hypot(x - originX, y - originY) > 3) {
+      context.beginPath();
+      context.moveTo(originX, originY); context.lineTo(x, y);
+      context.strokeStyle = "#ffffff90"; context.lineWidth = 1; context.stroke();
+    }
     const radius = Math.max(gem.status === "collected" ? 4 : 3, Math.min(6, cell * .45));
     context.beginPath();
     context.moveTo(x, y - radius); context.lineTo(x + radius, y);
@@ -745,6 +805,7 @@ function renderRun(run, allRuns, interviewLibrary, interview) {
     replayMode = "moves"; gemFrames = [{ move: 0, gems: 0 }]; gemFramesKey = null;
     replayModes.querySelector(".replay-mode-note").textContent = "";
     gemCollectionKey = null; gemMarkers = []; gemMapLegend.hidden = true;
+    updateGemTargets([]);
     analysisData = null; analysisKey = null;
   }
   document.body.classList.toggle("tools-on", Boolean(run.tools_enabled));
@@ -1040,7 +1101,8 @@ gemMapButton.addEventListener("click", async () => {
   if (showGemLocations && !gemLocations) {
     gemMapButton.disabled = true; gemMapNote.textContent = "Loading gem locations…";
     try {
-      gemLocations = await loadWorldGemLocations(async url => {
+      if (!replayPlayer?.movie) await replayPlayer?.refreshing;
+      gemLocations = replayPlayer?.world ? replayGemLocations(replayPlayer.world) : await loadWorldGemLocations(async url => {
         const response = await fetch(url);
         if (!response.ok) throw new Error(`Map unavailable (${response.status}).`);
         return response.json();
@@ -1055,7 +1117,7 @@ gemMapButton.addEventListener("click", async () => {
   } else gemMapNote.textContent = "";
   gemMapButton.setAttribute("aria-pressed", String(showGemLocations));
   gemMapButton.textContent = showGemLocations ? "◆ Hide gems" : "◇ Show gems";
-  if (showGemLocations && !gemMapNote.textContent) gemMapNote.textContent = "Current world map";
+  if (showGemLocations && !gemMapNote.textContent) updateGemHint();
   renderOverviewCharts();
 });
 
