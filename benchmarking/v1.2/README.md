@@ -23,6 +23,12 @@ provider's historical executor stays disabled. In raw records use
 `tools_enabled` and `coding_mode` fields in those files describe the underlying
 provider transport. The HTTP and library views use the selected condition.
 
+MazeBench requests up to 128,000 output tokens per Claude Code response in
+both ASCII and Vision. The release owner also applies this setting when
+resuming older runs without changing their signed installations. The model
+may enforce a lower limit. Claude Code's usage summary can display its built-in
+32,000 default even when the request sends `max_tokens: 128000`.
+
 ## Observation contract
 
 - `maze_observe({})`, `maze_action` and `maze_sequence` return a projected grid or
