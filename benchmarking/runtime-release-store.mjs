@@ -3,6 +3,8 @@ import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { readFile, writeFile, mkdir, cp, rename, rm, symlink, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { protocolAssets } from './v1.2/install.mjs';
+import { protocolVersion } from './v1.2/protocol.mjs';
 import { currentRuntimeHashes } from './v1/integrity.mjs';
 import { inventoryHash } from './version-catalogue.mjs';
 import { registryFile, updateVersionRegistry } from './version-store.mjs';
@@ -52,15 +54,20 @@ export async function saveReleaseOwner(id, owner) {
   try { await writeFile(file, JSON.stringify(owner), { flag: 'wx', mode: 0o600 }); }
   catch (error) { if (error.code !== 'EEXIST' || readFileSync(file, 'utf8') !== JSON.stringify(owner)) throw error; }
 }
-let preparing;
-export async function prepareRuntimeRelease(root) {
-  if (preparing) return preparing;
-  preparing = buildRuntimeRelease(root);
-  try { return await preparing; } finally { preparing = null; }
+const preparing = new Map();
+export async function prepareRuntimeRelease(root, mode = 'off') {
+  const key = JSON.stringify([root, mode]);
+  if (preparing.has(key)) return preparing.get(key);
+  const pending = buildRuntimeRelease(root, { mode });
+  preparing.set(key, pending);
+  try { return await pending; } finally { preparing.delete(key); }
 }
-export async function buildRuntimeRelease(root, { installRoot = releaseHome, registryPath = registryFile } = {}) {
-  const original = await currentRuntimeHashes(root), assets = mainWorldReleaseAssets(root);
-  const hashes = { ...original, ...Object.fromEntries(Object.entries(assets).map(([name, bytes]) => [name, digest(bytes)])) };
+export async function buildRuntimeRelease(root, { installRoot = releaseHome, registryPath = registryFile, mode = 'off' } = {}) {
+  const original = await currentRuntimeHashes(root);
+  const adapter = protocolAssets(root, mode);
+  const assets = { ...mainWorldReleaseAssets(root), ...adapter };
+  const signed = Object.entries(assets).filter(([file]) => file in original || file.startsWith('benchmarking/v1/') || file.startsWith('engine/v1/'));
+  const hashes = { ...original, ...Object.fromEntries(signed.map(([name, bytes]) => [name, digest(bytes)])) };
   // Harness changes get a new immutable installation, even when engine/world
   // version labels stay the same.
   const extra = {};
@@ -72,6 +79,7 @@ export async function buildRuntimeRelease(root, { installRoot = releaseHome, reg
     }
   }
   await scan('benchmarking');
+  for (const [file, bytes] of Object.entries(adapter)) extra[file] = digest(bytes);
   const key = inventoryHash({ ...hashes, ...Object.fromEntries(Object.entries(extra).map(([file, hash]) => [`source:${file}`, hash])) });
   const releaseRoot = path.join(installRoot, key);
   if (!existsSync(path.join(releaseRoot, 'release.json'))) {
@@ -87,7 +95,7 @@ export async function buildRuntimeRelease(root, { installRoot = releaseHome, reg
       if (JSON.stringify(await currentRuntimeHashes(root)) !== JSON.stringify(original)) throw new Error('World/runtime changed while preparing release; retry.');
       const actual = await currentRuntimeHashes(stage);
       if (inventoryHash(actual) !== inventoryHash(hashes)) throw new Error('Release inventory does not match source.');
-      await writeFile(path.join(stage, 'release.json'), JSON.stringify({ key, files: hashes }));
+      await writeFile(path.join(stage, 'release.json'), JSON.stringify({ key, files: hashes, protocol_version: protocolVersion, tool_mode: mode }));
       await rename(stage, releaseRoot);
     } catch (error) { await rm(stage, { recursive: true, force: true }); throw error; }
   }

@@ -1,3 +1,4 @@
+import { codingMode } from "../capabilities.mjs";
 import { modelSlug } from "./model-label.mjs";
 import { heatmapVisits } from "./heatmap.mjs";
 
@@ -97,8 +98,8 @@ export function defaultComparison(runs, leftId, rightId, thirdId, count = 2) {
   const find = id => runs.find(run => run.id === id);
   const left = find(leftId) || runs.find(run => run.model === "gpt-6-luna" && !run.tools_enabled) || runs[0];
   const candidates = runs.filter(run => run.id !== left?.id);
-  const right = find(rightId) || candidates.find(run => /^claude-haiku-5[.-]5$/.test(run.model) && Boolean(run.tools_enabled) === Boolean(left?.tools_enabled))
-    || candidates.find(run => run.model !== left?.model && Boolean(run.tools_enabled) === Boolean(left?.tools_enabled)) || candidates[0];
+  const right = find(rightId) || candidates.find(run => /^claude-haiku-5[.-]5$/.test(run.model) && codingMode(run) === codingMode(left))
+    || candidates.find(run => run.model !== left?.model && codingMode(run) === codingMode(left)) || candidates[0];
   const choices = [left?.id || "", right?.id || ""];
   if (count === 3) {
     const remaining = runs.filter(run => !choices.includes(run.id));

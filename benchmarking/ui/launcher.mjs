@@ -1,6 +1,6 @@
 import { setupCurrentVersionBadge } from '../../ui/current-version.mjs';
 import { groupModels, sortedEfforts, variantEfforts, resolveSelection } from "../model-catalog/normalize.mjs";
-import { supportsAnyLanguage } from "../capabilities.mjs";
+import { protocolVersion, codingEnabled } from "../v1.2/protocol.mjs";
 import { benchmarkFetch, visionAvailable, visionUrl } from "./benchmark-api.mjs";
 import { RunListView, providerName, runCompany, selectRuns, isActiveRun } from "./run-library.mjs";
 import { modelLabel, modelOptionLabel, modelGroupId } from "./model-label.mjs";
@@ -52,7 +52,7 @@ connectionLabel.append(connectionHeading, connectionSelect); elements.provider.c
 connectionLabel.hidden = true;
 let models = [], catalogs = {}, catalogLoading, catalogCheckedAt = 0;
 const selectedGroup = () => models.find(m => m.id === elements.model.value && m.provider === elements.provider.value && (!m.connection_id || m.connection_id === connectionSelect.value));
-const selectedVariant = () => resolveSelection(selectedGroup(), { speed: elements.speed.value, effort: elements.effort.value, coding_mode: elements["coding-mode"].value });
+const selectedVariant = () => resolveSelection(selectedGroup(), { speed: elements.speed.value, effort: elements.effort.value, coding_mode: "off" });
 function renderCatalogStatus() {
   chatgptUsage.hidden = !selectedGroup()?.variants.some(model => model.billing_source === 'chatgpt-plan');
   const state = catalogs[elements.provider.value];
@@ -75,7 +75,7 @@ let installationStatus = {};
 function providerCompatible(provider) {
   if (selectedGroup()?.variants.some(v => v.connection)) return elements.world.value === 'main-world' && elements['observation-mode'].value === 'ascii';
   if(elements["observation-mode"].value==='vision'&&installationStatus[provider]?.vision_available)
-    return elements.world.value==='main-world'&&elements['coding-mode'].value==='off';
+    return elements.world.value==='main-world';
   return !["grok-build", "antigravity", "muse-code", "kimi-code", "prime-agent", "deepseek-harness"].includes(provider) || (elements.world.value === "main-world" && elements["observation-mode"].value === "ascii");
 }
 
@@ -84,19 +84,19 @@ function updateReadiness() {
   updateRunOptionsSummary();
   renderCatalogStatus();
   const provider = elements.provider.value;
-  const direct = provider === "prime-agent" && elements["coding-mode"].value === "off";
+  const direct = provider === "prime-agent";
   const status = direct ? installationStatus[provider]?.direct : installationStatus[provider];
   const any = elements["coding-mode"].value === "any";
   const connected = selectedGroup()?.variants.some(v => v.connection);
-  const codeReady = !any || (!connected && supportsAnyLanguage(launchPayload()) && status?.code_sandbox?.available);
+  const codeReady = !any || installationStatus[provider]?.code_sandbox?.available;
   const needsAuth = ["claude-code", "grok-build", "antigravity", "muse-code", "kimi-code", "prime-agent", "deepseek-harness"].includes(provider);
   codexReady = Boolean(codeReady && status?.available && status?.tested && (!needsAuth || connected || status.authenticated) && providerCompatible(provider) && selectedVariant() && !selectedVariant()?.connection_stale && !catalogs[provider]?.stale);
   elements["codex-version"].textContent = status?.version ? `${providerName(provider)} ${status.version.replace(/^codex-cli /, "")}` : "Checking agent…";
   const labels = { "up-to-date": "Up to date", "update-available": `Update available: ${status?.latest_version}. Run codex update, then restart the server.`, "newer-than-release": "Newer than the current stable release", unknown: "Latest release check unavailable" };
   elements["codex-update-status"].textContent = any && !codeReady
-    ? (supportsAnyLanguage(launchPayload()) ? status?.code_sandbox?.error || "Checking coding workspace…" : elements["coding-mode"].querySelector('option[value="any"]').title)
+    ? installationStatus[provider]?.code_sandbox?.error || "Checking coding workspace…"
     : !providerCompatible(provider)
-    ? installationStatus[provider]?.vision_available ? `${providerName(provider)} supports Main World vision with Coding off.` : `${providerName(provider)} currently supports Main World with ASCII observations.`
+    ? installationStatus[provider]?.vision_available ? `${providerName(provider)} supports Main World vision.` : `${providerName(provider)} currently supports Main World with ASCII observations.`
     : !status ? "Checking installation and sign-in…" : connected && codexReady ? `${connectionSelect.selectedOptions[0]?.textContent} · Benchmark tool boundary verified` : status.error || (needsAuth
     ? `${status?.authenticated ? "Signed in" : "Not signed in"} · ${status?.tested ? "Benchmark tool boundary verified" : "Version needs validation"}`
     : `${labels[status?.update_status] || "Checking installation"} · ${status?.tested ? "Benchmark checks supported" : "Version needs validation"}`);
@@ -165,7 +165,7 @@ function renderRuns(runs, page) {
 
 function updateEfforts(preserve = true) {
   const previous = preserve ? elements.effort.value : "";
-  const mode = elements["coding-mode"].value;
+  const mode = "off";
   const variants = selectedGroup()?.variants.filter(v => v.speed === elements.speed.value) || [];
   const efforts = sortedEfforts(variants.flatMap(v => variantEfforts(v, mode) || []));
   const defaults = variants.map(v => mode === "off" && v.provider === "prime-agent" ? v.default_direct_effort : v.default_effort);
@@ -233,7 +233,8 @@ function launchPayload() {
     service_tier: selectedVariant()?.service_tier || "standard",
     effort: elements.effort.value,
     coding_mode: mode,
-    tools_enabled: mode !== "off",
+    tools_enabled: codingEnabled(mode),
+    protocol_version: protocolVersion,
     ...(seed ? { character_seed: seed } : {}),
     ...(elements.world.value === "slotski" ? { sequence_enabled: elements["sequence-enabled"].value === "true" } : {}),
     action_limit: elements["action-limit"].value === "unlimited"
@@ -440,23 +441,14 @@ elements.effort.addEventListener("change", updateReadiness);
 elements.provider.addEventListener("change", () => { updateModels(); if (Date.now() - catalogCheckedAt > 5 * 60_000) loadModels(); });
 connectionSelect.addEventListener('change', () => updateModels(false));
 function updateCodingOptions() {
-  const connected = selectedGroup()?.variants.some(v => v.connection);
-  const supported = !connected && supportsAnyLanguage(launchPayload());
-  const anyOption = elements["coding-mode"].querySelector('option[value="any"]');
-  anyOption.disabled = !supported;
-  anyOption.title = supported ? "Use the full coding workspace with any supported language"
-    : elements["observation-mode"].value === "vision"
-      ? "Vision's full coding workspace is not available yet. Choose ASCII to use Coding tools On."
-      : "Coding tools On is not supported by this agent in the selected world.";
-  // Preserve a selected unsupported condition and explain it; never silently
-  // launch a different tier when the provider or observation mode changes.
-  const prime = elements.provider.value === "prime-agent";
-  elements["launch-note"].textContent = elements.provider.value === 'deepseek-harness' || connected
-    ? `${providerName(elements.provider.value)} uses the selected connection for inference. Main World ASCII supports coding Off or Python Only.` : prime
-    ? "Off uses direct maze tools through Prime Inference, a separate harness from stock Prime Agent. On and Python Only use the native Prime Agent workspace. Your Prime account pays inference; native modes also use a billed remote VM."
-    : elements["coding-mode"].value === "any"
-      ? "On supports Python, JavaScript, C/C++, Rust, Go, Java, Ruby, Perl and Lua."
-      : "On enables the full coding workspace with ASCII observations. Python Only is the legacy workspace.";
+  const descriptions = {
+    off: "Game controls and the latest submission’s frames only.",
+    python: "Run Python in a private workspace without network access or subprocesses.",
+    any: "Run code in a private Docker workspace with Python, JavaScript, C++, Rust and other installed languages.",
+    notes: "Read and write one private plain-text notebook. No code execution."
+  };
+  const prime = elements.provider.value === "prime-agent" ? " Prime uses direct inference for all four modes." : "";
+  elements["launch-note"].textContent = descriptions[elements["coding-mode"].value] + prime;
 }
 elements["coding-mode"].addEventListener("change", () => { updateCodingOptions(); updateEfforts(false); updateReadiness(); updatePrompt(); });
 

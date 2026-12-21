@@ -1,3 +1,4 @@
+import { modeLabels, protocolVersion } from '../v1.2/protocol.mjs';
 // Reuse the live form's values and change events; the signed HTML and launch
 // payloads remain owned by the existing launcher.
 export function setupLauncherLayout(elements, catalogControls) {
@@ -9,13 +10,13 @@ export function setupLauncherLayout(elements, catalogControls) {
     .map(key => [key, elements[key].closest('label')]));
   for (const [key, label] of Object.entries(labels)) label.classList.add('launch-field', `launch-field-${key}`);
   labels.provider.querySelector('span').textContent = 'Agent';
-  labels['coding-mode'].querySelector('span').textContent = 'Coding tools';
+  labels['coding-mode'].querySelector('span').textContent = 'Tools · ' + protocolVersion;
   labels['observation-mode'].querySelector('span').textContent = 'View';
   elements['observation-mode'].querySelector('[value="ascii"]').textContent = 'ASCII';
   elements['observation-mode'].querySelector('[value="vision"]').textContent = 'Vision';
   const coding = elements['coding-mode'], selectedCoding = coding.value;
-  for (const [value, name] of [['off', 'Off'], ['any', 'On'], ['python', 'Python Only']]) {
-    const option = coding.querySelector(`[value="${value}"]`);
+  for (const [value, name] of Object.entries(modeLabels)) {
+    const option = coding.querySelector(`[value="${value}"]`) || new Option(name, value);
     option.textContent = name;
     coding.append(option);
   }
@@ -68,10 +69,7 @@ export function setupLauncherLayout(elements, catalogControls) {
         }
         if (key === 'coding-mode') {
           button.firstElementChild.textContent = option.textContent;
-          button.lastElementChild.textContent = option.value === 'python' ? 'Legacy'
-            : option.value === 'any' ? (option.disabled
-              ? elements['observation-mode'].value === 'vision' ? 'ASCII only' : 'Unavailable'
-              : 'Any language') : '';
+          button.lastElementChild.textContent = option.disabled ? 'Unavailable' : '';
           button.setAttribute('aria-label', option.textContent);
           button.title = option.title;
         } else {

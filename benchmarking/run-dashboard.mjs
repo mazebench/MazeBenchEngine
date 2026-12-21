@@ -17,7 +17,7 @@ import { POLICY as PRIME_POLICY } from "./prime/policy.mjs";
 import { rateLimitDetails } from "./run-errors.mjs";
 import { POLICY as MUSE_POLICY } from "./muse/policy.mjs";
 
-const fields = ["id", "pair_id", "provider", "world", "model", "observation_mode", "effort", "tools_enabled", "coding_mode", "harness", "code_policy", "sequence_enabled", "service_tier", "action_limit", "start_room", "created_at", "updated_at", "completed_at", "paused_at", "stopped_at", "status", "continuation_count", "world_updates", "world_revision", "isolation", "usage"];
+const fields = ["id", "pair_id", "provider", "world", "model", "observation_mode", "effort", "tools_enabled", "coding_mode", "tool_mode", "protocol_version", "harness", "code_policy", "sequence_enabled", "service_tier", "action_limit", "start_room", "created_at", "updated_at", "completed_at", "paused_at", "stopped_at", "status", "continuation_count", "world_updates", "world_revision", "isolation", "usage"];
 const optional = async (directory, file, fallback) => readCheckpointJson(directory, file).catch(error => { if (error.code === "ENOENT") return fallback; throw error; });
 
 export class RunDashboard {
@@ -69,7 +69,7 @@ export class RunDashboard {
     }).slice(-60);
     let finalMessage = "";
     try { finalMessage = safeReadFile(directory, "last-message.txt").trim(); } catch (error) { if (error.code !== "ENOENT") throw error; }
-    return { feed, final_message: finalMessage, workspace_files: metadata.tools_enabled ? workspaceInventory(path.join(directory, "workspace")) : [] };
+    return { feed, final_message: finalMessage, workspace_files: (metadata.tools_enabled || ["python", "any"].includes(metadata.tool_mode)) ? workspaceInventory(path.join(directory, "workspace")) : [] };
   }
 
   async frame(supervisor, id, indexText) {

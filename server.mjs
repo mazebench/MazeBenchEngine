@@ -24,6 +24,7 @@ import { withRunnerLiveness } from "./benchmarking/server-lifecycle.mjs";
 import { RunLibrary } from "./benchmarking/run-library.mjs";
 import { RunDashboard } from "./benchmarking/run-dashboard.mjs";
 import { ReportReader } from "./benchmarking/report-reader.mjs";
+import { protocolVersion } from "./benchmarking/v1.2/protocol.mjs";
 import { previewBenchmarkPrompt } from "./benchmarking/prompt-preview.mjs";
 import { TokenTelemetry } from "./benchmarking/token-telemetry.mjs";
 import { isTrustedLocalRequest } from "./benchmarking/v1/http-security.mjs";
@@ -143,7 +144,7 @@ async function saveV2Level(request, response, fileName) {
 async function benchmarkApi(request, response, url) {
   try {
     if (request.method === "GET" && url.pathname === "/api/benchmark/v1/prompt") {
-      sendJson(response, 200, await previewBenchmarkPrompt(root, Object.fromEntries(url.searchParams)));
+      sendJson(response, 200, await previewBenchmarkPrompt(root, { ...Object.fromEntries(url.searchParams), protocol_version: protocolVersion }));
       return true;
     }
     if (request.method === "GET" && url.pathname === "/api/benchmark/v1/providers") {
@@ -163,16 +164,8 @@ async function benchmarkApi(request, response, url) {
         ? runLibrary.list(benchmarkSupervisor) : benchmarkSupervisor.list()) });
       return true;
     }
-    if (request.method === "POST" && url.pathname === "/api/benchmark/v1/runs") {
-      const payload = JSON.parse(await requestBody(request, 32 * 1024) || "{}");
-      if (payload.observation_mode === "vision") throw new Error("Vision runs must use the image runner. Reload the launcher; no run was launched.");
-      sendJson(response, 202, await benchmarkSupervisor.launch(payload));
-      return true;
-    }
-    if (request.method === "POST" && url.pathname === "/api/benchmark/v1/pairs") {
-      const payload = JSON.parse(await requestBody(request, 32 * 1024) || "{}");
-      if (payload.observation_mode === "vision") throw new Error("Vision runs must use the image runner. Reload the launcher; no run was launched.");
-      sendJson(response, 202, await benchmarkSupervisor.launchPair(payload));
+    if (request.method === "POST" && ["/api/benchmark/v1/runs", "/api/benchmark/v1/pairs"].includes(url.pathname)) {
+      sendJson(response, 409, { error: "Launch new runs through the v1.2 release owner on port 8090." });
       return true;
     }
     const recordMatch = url.pathname.match(/^\/api\/benchmark\/v1\/runs\/([^/]+)\/record\/(.+)$/);
@@ -371,6 +364,11 @@ function listenCompanion(companion, companionPort) {
     if ((request.url || "/").split("?")[0] === "/") {
       response.writeHead(503, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
       response.end("Open MazeBench at http://localhost:" + port + "/");
+      return;
+    }
+    if (![8090, 8092].includes(companionPort) && request.method === "POST" &&
+        /^\/api\/benchmark\/v1\/(runs|pairs)(?:\?|$)/.test(request.url)) {
+      sendJson(response, 409, { error: "Launch new runs through the v1.2 release owner on port 8090." });
       return;
     }
     for (const handle of handlers) handle.call(companion, request, response);

@@ -1,3 +1,4 @@
+import { codingMode } from "../capabilities.mjs";
 import { benchmarkFetch } from "./benchmark-api.mjs";
 import { runCompany, runCardValues, selectRuns } from "./run-library.mjs";
 import { comparisonCondition } from "./heatmap-import.mjs";
@@ -83,7 +84,7 @@ picker.setAttribute("aria-labelledby", "comparison-picker-title");
 picker.innerHTML = `<header><h2 id="comparison-picker-title">Choose a run</h2><button type="button" class="picker-close" aria-label="Close run picker">×</button></header>
   <input type="search" class="picker-search" placeholder="Search model or company" aria-label="Search runs">
   <div class="picker-filters"><div class="map-segments" role="group" aria-label="Observation mode"><button data-mode="all" aria-pressed="true">All</button><button data-mode="vision" aria-pressed="false">Vision</button><button data-mode="ascii" aria-pressed="false">Text</button></div>
-  <div class="map-segments" role="group" aria-label="Coding tools"><button data-coding="all" aria-pressed="true">All tools</button><button data-coding="off" aria-pressed="false">Off</button><button data-coding="on" aria-pressed="false">On</button></div></div>
+  <div class="map-segments" role="group" aria-label="Tool mode"><button data-coding="all" aria-pressed="true">All tools</button><button data-coding="off" aria-pressed="false">No Tools</button><button data-coding="python" aria-pressed="false">Python Only</button><button data-coding="any" aria-pressed="false">Any Coding</button><button data-coding="notes" aria-pressed="false">Notes Only</button></div></div>
   <div class="picker-runs" role="group" aria-label="Available runs"></div>`;
 document.body.append(picker);
 let picking = null, pickerMode = "all", pickerCoding = "all";
@@ -100,7 +101,7 @@ function renderPicker() {
   const list = picker.querySelector(".picker-runs"); list.replaceChildren();
   const visible = runs.filter(run => (!query || `${run.model} ${modelSlug(run.model)} ${runCompany(run)} ${run.id}`.toLowerCase().includes(query))
     && (pickerMode === "all" || (run.observation_mode || "ascii") === pickerMode)
-    && (pickerCoding === "all" || Boolean(run.tools_enabled) === (pickerCoding === "on")));
+    && (pickerCoding === "all" || codingMode(run) === pickerCoding));
   for (const run of visible) {
     const button = document.createElement("button"); button.type = "button"; button.className = "picker-run"; button.dataset.id = run.id;
     button.setAttribute("aria-pressed", String(picking?.id === run.id));

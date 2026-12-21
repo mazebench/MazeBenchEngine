@@ -33,7 +33,7 @@ export function createGemComparison({ onChange, onSelectionChange, onFocus }) {
         <fieldset><legend>Score</legend><div class="map-segments" data-setting="metric"><button data-value="gems">Gems</button><button data-value="rooms">Rooms</button></div></fieldset>
         <fieldset><legend>Compare by</legend><div class="map-segments chart-axis-picker" data-setting="axis">${Object.entries(X_AXES).map(([key,label]) => `<button data-value="${key}">${label}</button>`).join("")}</div></fieldset>
         <fieldset><legend>Observations</legend><div class="map-segments" data-setting="mode"><button data-value="all">All</button><button data-value="ascii">ASCII</button><button data-value="vision">Vision</button></div></fieldset>
-        <fieldset><legend>Coding tools</legend><div class="map-segments" data-setting="coding"><button data-value="all">All</button><button data-value="off">Off</button><button data-value="on">On</button></div></fieldset>
+        <fieldset><legend>Tool mode</legend><div class="map-segments" data-setting="coding"><button data-value="all">All</button><button data-value="off">No Tools</button><button data-value="python">Python Only</button><button data-value="any">Any Coding</button><button data-value="notes">Notes Only</button></div></fieldset>
         <fieldset><legend>Sort by</legend><div class="map-segments" data-setting="sort"><button data-value="score">Best score</button><button data-value="recent">Most recent</button></div></fieldset>
         <fieldset><legend>Companies</legend><div class="chart-companies"></div></fieldset>
         <details class="chart-advanced"><summary>Chart options</summary><div class="gem-axis-controls"><div class="gem-max-control"><label class="scale-control">Max moves <input class="gem-max-moves" type="number" min="1" step="1" placeholder="Auto" inputmode="numeric"></label><button type="button" class="gem-max-auto">Auto</button></div>
@@ -86,7 +86,7 @@ export function createGemComparison({ onChange, onSelectionChange, onFocus }) {
     } catch { $(".gem-edit-status").textContent = "Browser storage unavailable; edits last until reload."; }
   }
   const matches = run => (settings.mode === 'all' || (run.observation_mode || 'ascii') === settings.mode)
-    && (settings.coding === 'all' || (codingMode(run) === 'off' ? 'off' : 'on') === settings.coding)
+    && (settings.coding === 'all' || codingMode(run) === settings.coding)
     && (!companies.size || companies.has(runCompany(run)));
   const sorted = list => list.sort((a,b) => settings.sort === 'recent' ? String(b.created_at||'').localeCompare(a.created_at||'') : (settings.metric === 'rooms' ? (b.rooms_visited||0)-(a.rooms_visited||0) : comparisonGemCount(b)-comparisonGemCount(a)) || String(b.created_at||'').localeCompare(a.created_at||''));
   const filtered = () => sorted(runs.filter(run => matches(run) && `${displayModelName(run.model)} ${runCompany(run)} ${run.id}`.toLowerCase().includes($('input[type="search"]').value.toLowerCase())));

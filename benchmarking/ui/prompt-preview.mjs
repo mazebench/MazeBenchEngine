@@ -23,6 +23,7 @@ export function setupPromptPreview(container, getSpec) {
     const spec = getSpec();
     const query = new URLSearchParams({
       world: spec.world,
+      protocol_version: spec.protocol_version,
       observation_mode: spec.observation_mode || "ascii",
       provider: spec.provider,
       tools_enabled: String(spec.tools_enabled),
@@ -39,9 +40,7 @@ export function setupPromptPreview(container, getSpec) {
     const observation = spec.observation_mode === "vision" ? "Vision" : "ASCII";
     const python = codingLabel(spec);
     context.textContent = `${world} · ${observation} · ${python}`;
-    description.textContent = spec.provider === "prime-agent"
-      ? "Updates with the settings above. Prime Agent uses its native Python workspace."
-      : "Updates with the settings above. Choose a coding tier to read its exact prompt.";
+    description.textContent = "The starting prompt updates with your selections.";
     container.setAttribute("aria-busy", "true");
     status.textContent = "Loading prompt…";
     text.textContent = "";
