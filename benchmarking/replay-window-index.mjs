@@ -1,4 +1,5 @@
 import { readCheckpointJson } from './v1/checkpoint-json.mjs';
+import { unpackBoard } from './v1.2/boards.mjs';
 import { scanReplayEntries } from './journal-replay-history.mjs';
 
 export const windowSize = 128;
@@ -18,6 +19,11 @@ function advance(previous, {state, revision}) {
     const change = arrays[field];
     if (change) next[field] = next[field].slice(0, change.keep).concat(change.append);
   }
+  // Only the first visit to a room appends a template. Reuse unchanged
+  // templates across windows and hydrate just the two current boards.
+  for (const field of ['state', 'roomEntryState']) {
+    if (set[field]?.parts) next[field] = unpackBoard(next.boardTemplates, set[field]);
+  }
   return next;
 }
 
@@ -31,7 +37,7 @@ export async function indexReplay(directory, head, prior) {
   if (!board) {
     const base = await readCheckpointJson(directory, `journal/${head.generation}/base-state.json`);
     const {state, roomEntryState, roomFile, roomRevision, yaw, pitch, gemsCollected, visitedRooms} = base;
-    board = {state, roomEntryState, roomFile, roomRevision, yaw, pitch, gemsCollected, visitedRooms};
+    board = {state, roomEntryState, roomFile, roomRevision, yaw, pitch, gemsCollected, visitedRooms, boardTemplates: base.boardTemplates || []};
     pages.push({generation:head.generation, revision:0, bytes:0, tip:null, board});
   }
   // Only publish the new anchors after the complete chain reaches the signed tip.

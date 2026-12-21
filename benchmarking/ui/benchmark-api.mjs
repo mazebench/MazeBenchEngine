@@ -1,3 +1,4 @@
+import { protocolVersion } from '../v1.2/protocol.mjs';
 const nativeFetch=window.fetch.bind(window);
 const autoResumeOrigin=`http://${location.hostname}:8092`;
 let autoResumeAt=0,autoResumeReady=false,autoResumePending;
@@ -11,11 +12,11 @@ async function autoResumeAvailable(){
   return autoResumePending;
 }
 const releaseOrigin=`http://${location.hostname}:8090`;
-let releaseAt=0,releaseReady=false,releasePending;
+let releaseAt=0,releaseReady=false,releasePending,releaseProtocol;
 async function releaseAvailable(){
   if(Date.now()-releaseAt<15000)return releaseReady;
   releasePending ||= (async()=>{
-    try{const response=await nativeFetch(releaseOrigin+'/api/benchmark/release/status',{signal:AbortSignal.timeout(700)});releaseReady=response.ok&&(await response.json()).ascii_renderer===2;}
+    try{const response=await nativeFetch(releaseOrigin+'/api/benchmark/release/status',{signal:AbortSignal.timeout(700)});const status=response.ok?await response.json():{};releaseReady=status.ascii_renderer===2;releaseProtocol=status.protocol_version;}
     catch{releaseReady=false;}
     releaseAt=Date.now();releasePending=null;return releaseReady;
   })();
@@ -96,6 +97,11 @@ export async function benchmarkFetch(url,options={}){
       if (failedResponse) return failedResponse;
       throw new Error('Replay service is temporarily unavailable.');
     }
+  }
+  const launch = options.method?.toUpperCase() === 'POST' && /^\/api\/benchmark\/v1\/(runs|pairs)$/.test(url);
+  if (launch && JSON.parse(options.body || '{}').protocol_version === protocolVersion &&
+      (!await releaseAvailable() || releaseProtocol !== protocolVersion)) {
+    throw new Error('MazeBench v1.2 is unavailable. Restart the benchmark server. No run was launched.');
   }
   if(await autoResumeAvailable())return nativeFetch(autoResumeOrigin+url,options);
   if(await releaseAvailable())return nativeFetch(releaseOrigin+url,options);

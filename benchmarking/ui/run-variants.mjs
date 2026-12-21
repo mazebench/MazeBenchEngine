@@ -5,10 +5,10 @@ import { modelGroupId, modelSpeed } from './model-label.mjs';
 const mode = run => run.observation_mode === 'vision' ? 'vision' : 'ascii';
 const world = run => run.world || 'main-world';
 const provider = run => run.provider || 'codex';
-const version = run => versionPresentation(run.benchmark_version).label;
+const version = run => [run.protocol_version, versionPresentation(run.benchmark_version).label].filter(Boolean).join(' · ');
 const effort = run => run.effort || 'default';
 const sequence = run => world(run) === 'slotski' ? run.sequence_enabled !== false : null;
-const codingOrder = { off: 0, python: 1, any: 2 };
+const codingOrder = { off: 0, python: 1, any: 2, notes: 3 };
 const numbers = new Intl.NumberFormat();
 
 function condition(run) {

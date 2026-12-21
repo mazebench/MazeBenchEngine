@@ -81,7 +81,7 @@ export function createCapabilityServer(root, options = {}) {
       }
       const forward = async (pathname = url.pathname + url.search, method = req.method, payload = body) => fetch(
         `http://127.0.0.1:${await upstreamPort()}${pathname}`, { method, headers: payload?.length ? { 'Content-Type': 'application/json' } : {}, ...(payload?.length ? { body: payload } : {}) });
-      if (req.method === 'GET' && url.pathname === prefix + '/prompt') return reply(res, 200, await previewBenchmarkPrompt(root, Object.fromEntries(url.searchParams)));
+      if (req.method === 'GET' && url.pathname === prefix + '/prompt') return reply(res, 200, await previewBenchmarkPrompt(root, { ...Object.fromEntries(url.searchParams), protocol_version: options.protocolVersion }));
       if (req.method === 'GET' && url.pathname === prefix + '/providers') {
         const upstream = await forward(); if (!upstream.ok) return reply(res, upstream.status, await upstream.text());
         const values = await upstream.json(), code = await getSandbox();
@@ -91,7 +91,8 @@ export function createCapabilityServer(root, options = {}) {
           const catalog = await options.catalog.all({ force: url.searchParams.get('force') === '1' });
           return reply(res, 200, Object.fromEntries(Object.entries(values).map(([name, value]) => {
             const state = catalog.catalogs[name];
-            return [name, { ...value, catalog: state, models: catalog.models.filter(m => m.provider === name), code_sandbox: code,
+            return [name, { ...value, ...(options.toolModes ? { protocol_version: options.protocolVersion, coding_modes: options.toolModes,
+                ...(value.vision_available ? { vision_coding_modes: options.toolModes } : {}) } : {}), catalog: state, models: catalog.models.filter(m => m.provider === name), code_sandbox: code,
               ...(state && !state.stale && name === 'kimi-code' ? { authenticated: true, launch_ready: value.tested, error: value.tested ? null : value.error } : {}),
               ...(state && !state.stale && name !== 'kimi-code' && value.tested && value.authenticated ? { launch_ready: true, error: null } : {}) }];
           })));

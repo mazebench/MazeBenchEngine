@@ -46,7 +46,7 @@ export function importLeaderboardHeatmap(payload, { origin, importedAt, sourceKe
 
 export function comparisonCondition(run) {
   if (run?.source) return typeof run.tools_enabled === "boolean" ? `Tools ${run.tools_enabled ? "on" : "off"}` : `Tools: ${run.source.tool_use}`;
-  return codingMode(run) === "off" ? "Tools off" : codingLabel(run);
+  return run.protocol_version ? codingLabel(run) : codingMode(run) === "off" ? "Tools off" : codingLabel(run);
 }
 
 export function comparisonConditionKey(run) {

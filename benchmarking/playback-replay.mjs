@@ -2,7 +2,8 @@
 // only in memory and verifies every saved state hash; vision uses saved frames.
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { VisionRuntime } from './vision/runtime.mjs';
+import { VisionRuntime as LegacyVisionRuntime } from './vision/runtime.mjs';
+import { pathToFileURL } from 'node:url';
 import { verifyVisionIntegrity } from './vision/policy.mjs';
 import { POLICY as PROVIDER_VISION_POLICY, verifyProviderVisionIntegrity } from './vision-providers/policy.mjs';
 import { verifyRunIntegrity, verifyCheckpoint } from './v1/integrity.mjs';
@@ -40,7 +41,20 @@ export class PlaybackReplay {
     let entry = this.cache.get(directory);
     if (entry?.value.epoch === epoch && entry.value.action_count === count) return entry.value;
     const vision = metadata.observation_mode === 'vision';
-    if (vision) await (metadata.capability_policy?.name===PROVIDER_VISION_POLICY?verifyProviderVisionIntegrity:verifyVisionIntegrity)(this.root,directory,metadata);
+    let VisionRuntime = LegacyVisionRuntime;
+    if (vision) {
+      const installed = file => import(pathToFileURL(path.join(this.root, 'benchmarking', file)));
+      const provider = metadata.capability_policy?.name === PROVIDER_VISION_POLICY;
+      const verify = provider ? verifyProviderVisionIntegrity : verifyVisionIntegrity;
+      // New releases pin the reader as well as the projection. It understands
+      // their authenticated frame log and their provider tool catalog.
+      if (manifest.files?.['benchmarking/v1/compact-storage.mjs']) {
+        await verifyRunIntegrity(this.root, directory, metadata.integrity);
+        const policy = await installed(provider ? 'vision-providers/policy.mjs' : 'vision/policy.mjs');
+        await (provider ? policy.verifyProviderVisionIntegrity : policy.verifyVisionIntegrity)(this.root, directory, metadata);
+        ({ VisionRuntime } = await installed('vision/runtime.mjs'));
+      } else await verify(this.root, directory, metadata);
+    }
     else await verifyRunIntegrity(this.root,directory,metadata.integrity);
     if (!entry || entry.value.epoch !== epoch || entry.value.action_count > count) {
       const source = vision ? null : await openAsciiReplay(this.root,directory,metadata);

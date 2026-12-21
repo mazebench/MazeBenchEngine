@@ -60,6 +60,7 @@
     "setup:connection": "node scripts/setup-model-connection.mjs"
   },
   "dependencies": {
+    "acorn": "8.16.0",
     "drizzle-orm": "0.45.2",
     "react": "19.2.6",
     "react-dom": "19.2.6",

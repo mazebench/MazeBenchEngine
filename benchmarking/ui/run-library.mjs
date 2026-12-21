@@ -91,7 +91,7 @@ export function runCardValues(run, { now = Date.now() } = {}) {
     monochromeLogo: ["openai", "grok"].includes(logo),
     effort: (run.effort || "default") + (modelSpeed(run) === "fast" ? " · Fast" : ""),
     observation: run.observation_mode === "vision" ? "Vision" : "ASCII",
-    tools: codingMode(run) === "any" ? "Any language" : (run.provider === "prime-agent" && !isPrimeDirect(run)) || codingMode(run) !== "off" ? "Coding on" : "Coding off",
+    tools: run.protocol_version ? codingLabel(run) : codingMode(run) === "any" ? "Any language" : (run.provider === "prime-agent" && !isPrimeDirect(run)) || codingMode(run) !== "off" ? "Coding on" : "Coding off",
     statusTone: recovery.waiting || rateLimited || ["queued", "preparing", "pausing"].includes(run.status) ? "yellow"
       : ["running", "continuing"].includes(run.status) ? "green"
       : ["failed", "interrupted"].includes(run.status) ? "red" : "gray",
@@ -156,7 +156,7 @@ function updateCard(card, run, values) {
   date.dateTime = run.created_at || "";
   date.title = run.created_at ? `Started ${new Date(run.created_at).toLocaleString()} · Duration ${duration(run)}` : "";
   const version = card.querySelector(".record-version");
-  text(version, values.version.label);
+  text(version, [run.protocol_version, values.version.label].filter(Boolean).join(" · "));
   version.title = values.version.detail;
   version.setAttribute("aria-label", values.version.detail);
   card.querySelectorAll(".record-metrics > span").forEach((metric, index) => {

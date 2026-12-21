@@ -1,3 +1,4 @@
+import { protocolVersion, toolMode, codingEnabled, gamePrompt } from './v1.2/protocol.mjs';
 import { anyPrompt, primePrompt } from "./all-code/policy.mjs";
 import { codingMode } from "./coding-mode.mjs";
 import { codePrompt } from "./code/prompt.mjs";
@@ -10,6 +11,11 @@ import { slotskiPrompt } from "./slotski/action-policy.mjs";
 // Slotski expose builders; the other launchers still compose their text inline.
 // Preserve those launchers so viewing prompts cannot invalidate saved runs.
 export async function previewBenchmarkPrompt(root, spec = {}) {
+  if (spec.protocol_version === protocolVersion || spec.coding_mode === 'notes') {
+    const mode = toolMode(spec);
+    return { ...spec, protocol_version: protocolVersion, coding_mode: mode, tools_enabled: codingEnabled(mode),
+      prompt: gamePrompt({ ...spec, sequence_enabled: ![false, 'false'].includes(spec.sequence_enabled) }) };
+  }
   const world = spec.world || "main-world";
   const mode = spec.observation_mode || "ascii";
   const provider = spec.provider || "codex";
