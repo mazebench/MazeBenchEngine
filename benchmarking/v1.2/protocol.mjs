@@ -40,6 +40,7 @@ export function gamePrompt(spec) {
     'MazeBench ' + protocolVersion + ' · ' + modeLabels[mode],
     objective,
     'Call maze_observe with {} to see the current ' + (vision ? 'PNG' : 'projected ASCII board') + '.',
+    world === 'main-world' ? 'The current board includes JSON with room, gems_collected (your total out of 100), and dead (true if your player is dead). Replayed frames show only the board.' : '',
     'Use maze_action with an action string. ' + commands[world],
     sequences ? 'Use maze_sequence for up to 1000 actions with an actions array or a sequence string such as ' +
       (world === 'slotski' ? 'AU BD CL.' : 'UURDDL.') : 'Submit one move at a time.',

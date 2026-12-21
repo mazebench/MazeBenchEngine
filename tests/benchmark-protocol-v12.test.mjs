@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import test from 'node:test';
+import { projection } from '../benchmarking/v1.2/projection.mjs';
 import { writeEvent } from '../benchmarking/v1.2/event-log.mjs';
 import { PlaybackReplay } from '../benchmarking/playback-replay.mjs';
 import { buildRuntimeRelease } from '../benchmarking/runtime-release-store.mjs';
@@ -32,6 +33,7 @@ test('v1.2 prompt, launcher labels and schemas agree for every tool mode', async
       assert.equal(preview.prompt, gamePrompt(input));
       assert.equal(runCardValues(input).tools, modeLabels[mode]);
       assert.doesNotMatch(preview.prompt, /HxI|action budget|record|index|novel|blocked|remaining|recent_actions/i);
+      assert.match(preview.prompt, /room, gems_collected .* dead/);
       const tools = toolCatalog(input);
       assert.deepEqual(tools.map(tool => tool.name), [...games, ...[extraTool[mode]].filter(Boolean)]);
       assert.deepEqual(Object.keys(tools[0].inputSchema.properties), ['step', 'frame', 'submission']);
@@ -120,6 +122,33 @@ const action = action => ['maze_action', { action }];
 const sequence = sequence => ['maze_sequence', { sequence }];
 const rejected = { content: [{ type: 'text', text: 'Request unavailable.' }], isError: true };
 const text = text => ({ content: [{ type: 'text', text }] });
+const initialStatus = { type: 'text', text: '{"room":"HxI","gems_collected":"0/100","dead":false}' };
+
+test('only the room, global gem count and current death flag accompany a live Main World board', async () => {
+  for (const mode of Object.keys(modeLabels)) for (const view of ['ascii', 'vision']) {
+    const image = Buffer.from('fixture');
+    const configuration = spec(mode, 'main-world', view);
+    const current = { room: 'AxP', gems_collected: 34, gems_total: 100, level: 'P.G', game_status: 'dead',
+      player: { x: 9, y: 2, z: 12 }, gems_remaining_in_room: 1, recent_actions: [{ blocked: true }], novel_state: true };
+    const runtime = { internal: { actions: [{ died: true }] }, renderObservation: async () => current,
+      readRecord: async () => ({ frame: {} }) };
+    const renderer = view === 'vision' ? { render: async () => image } : null;
+    const board = renderer ? { type: 'image', mimeType: 'image/png', data: image.toString('base64') }
+      : { type: 'text', text: 'P.G' };
+    const live = () => projection({ runtime, renderer, configuration, activity() {} });
+    const dead = { type: 'text', text: '{"room":"AxP","gems_collected":"34/100","dead":true}' };
+    assert.deepEqual(await live(), { content: [dead, board] });
+    current.game_status = 'action-limit';
+    assert.deepEqual(await live(), { content: [dead, board] });
+    // After undo, the most recent step is alive and previous deaths stay private.
+    current.game_status = 'playing';
+    runtime.internal.actions.push({ died: false });
+    current.room = 'BxP';
+    assert.deepEqual(await live(), { content: [
+      { type: 'text', text: '{"room":"BxP","gems_collected":"34/100","dead":false}' }, board
+    ] });
+  }
+});
 
 test('v1.2 actual MCP projects ASCII and permits only relative frames of the latest submission after restart', async t => {
   const install = await release(t, 'notes');
@@ -132,19 +161,20 @@ test('v1.2 actual MCP projects ASCII and permits only relative frames of the lat
     ['python_exec'], ['code_exec'], ['maze_notes', { operation: 'read', path: '../game-state.json' }]
   ]);
   assert.deepEqual(catalog.tools.map(tool => tool.name), [...games, 'maze_notes']);
-  assert.deepEqual(board, text(initial));
-  assert.deepEqual(first, board);
-  assert.deepEqual(last, result);
-  assert.deepEqual(result, text((await readCheckpointJson(directory, 'display.json')).level));
+  assert.deepEqual(board, { content: [initialStatus, { type: 'text', text: initial }] });
+  assert.deepEqual(first, text(initial));
+  const final = (await readCheckpointJson(directory, 'display.json')).level;
+  assert.deepEqual(last, text(final));
+  assert.deepEqual(result, { content: [initialStatus, { type: 'text', text: final }] });
   for (const reply of denied) assert.deepEqual(reply, rejected);
   assert.deepEqual(await client([observe({ submission: true }), observe({ submission: true, step: 1 })]), [text('LLRU'), rejected]);
   const [replay, save, changed, old, before] = await client([observe({ step: 1, frame: 0 }),
     ['maze_notes', { operation: 'append', text: 'remember' }], action('up'), observe({ step: 2 }), observe({ step: 1, frame: 0 })]);
-  assert.deepEqual(replay, board);
+  assert.deepEqual(replay, first);
   assert.deepEqual(save, text('Saved.'));
-  assert.deepEqual(before, result);
+  assert.deepEqual(before, last);
   assert.deepEqual(old, rejected);
-  assert.deepEqual(changed, text((await readCheckpointJson(directory, 'display.json')).level));
+  assert.deepEqual(changed, { content: [initialStatus, { type: 'text', text: (await readCheckpointJson(directory, 'display.json')).level }] });
   assert.deepEqual(await client([observe({ step: 4 }), ['maze_notes', { operation: 'read' }]]), [rejected, text('remember')]);
   assert.deepEqual(await client([observe({ submission: true })]), [text('up')]);
   const state = await readCheckpointJson(directory, 'game-state.json');
@@ -170,14 +200,15 @@ test('v1.2 No Tools also covers Ice Maze, single-action Slotski and rendered vis
     assert.deepEqual(await reopened.compactDisplay(reopened.internal.actionCount), display);
     assert.ok(!existsSync(path.join(directory, 'display-history/move_1.json')));
   });
-  await t.test('PNG-only wire responses', { skip: !imageAvailable }, async () => {
+  await t.test('Live PNGs include exactly three status fields and replay PNGs carry no status', { skip: !imageAvailable }, async () => {
     const { client } = await fixture(install, 'off', 'main-world', true);
     const results = await client([observe(), sequence('RL'), observe({ step: 2, frame: 0 }), action('up'),
       observe({ step: 2 }), observe({ record: 'current_state.json' })]);
-    for (const result of results.slice(0, 4)) {
+    for (const [i, result] of results.slice(0, 4).entries()) {
       assert.deepEqual(Object.keys(result), ['content']);
-      assert.equal(result.content.length, 1);
-      const [block] = result.content;
+      assert.deepEqual(result.content.slice(0, -1), i === 2 ? [] : [initialStatus]);
+      const block = result.content.at(-1);
+      assert.deepEqual(Object.keys(block).sort(), ['data', 'mimeType', 'type']);
       assert.equal(block.type, 'image');
       assert.equal(block.mimeType, 'image/png');
       const png = Buffer.from(block.data, 'base64');
