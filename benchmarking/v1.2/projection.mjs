@@ -27,18 +27,35 @@ function animationRecord(state, step, frame, extension) {
   return 'move_history/move_' + move + '/frame_' + String(frame).padStart(4, '0') + extension;
 }
 
-// Never serialize a game object, action, record, index or structuredContent.
-// Every successful game response passes through exactly this projection.
-export async function projection({ runtime, renderer, configuration, activity }, { step, frame } = {}) {
-  const replay = step !== undefined || frame !== undefined;
-  const record = replay ? animationRecord(runtime.internal, step, frame, renderer ? '.png' : '.txt') : 'current_board.png';
+// Only live Main World observations get status. Keep historical frames and
+// command rereads free of metadata, including the state after later steps.
+export async function projection(context, { step, frame } = {}) {
+  const { runtime, renderer, configuration } = context;
+  if (step !== undefined || frame !== undefined) {
+    const record = animationRecord(runtime.internal, step, frame, renderer ? '.png' : '.txt');
+    return boardResult(context, record);
+  }
+  const current = await runtime.renderObservation();
+  const board = await boardResult(context, 'current_board.png', current);
+  if ((configuration.world ?? 'main-world') !== 'main-world') return board;
+
+  // Allowlist individual fields. A terminal action limit can mask death in game_status.
+  const status = {
+    room: current.room,
+    gems_collected: current.gems_collected + '/' + current.gems_total,
+    dead: current.game_status === 'dead' || runtime.internal.actions.at(-1)?.died === true
+  };
+  return { content: [{ type: 'text', text: JSON.stringify(status) }, ...board.content] };
+}
+
+async function boardResult({ runtime, renderer, configuration, activity }, record, current) {
   if (!renderer) {
-    if (!replay) return textResult((await runtime.renderObservation()).level);
+    if (current) return textResult(current.level);
     const { content } = await runtime.readRecord(record);
     if (!/^# move [^\n]*\n/.test(content) || !content.endsWith('\n')) throw new Error('Invalid projection.');
     return textResult(content.slice(content.indexOf('\n') + 1, -1));
   }
-  const png = await renderer.render((await runtime.readRecord(record)).frame);
+  const png = await renderer.render((await runtime.readRecord(current?.image_record ?? record)).frame);
   const sha = createHash('sha256').update(png).digest('hex');
   const viewer = configuration.provider === 'antigravity';
   activity({ at: new Date().toISOString(), type: 'vision_image', record, sha256: sha, bytes: png.length,

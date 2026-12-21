@@ -26,11 +26,17 @@ provider transport. The HTTP and library views use the selected condition.
 ## Observation contract
 
 - `maze_observe({})`, `maze_action` and `maze_sequence` return a projected grid or
-  a PNG. The restricted Antigravity image viewer uses a temporary PNG reference.
+  a PNG. New Main World runs include one JSON text block before the current
+  board in all four tool modes, for example
+  `{"room":"HxI","gems_collected":"0/100","dead":false}`. The count covers
+  the whole world. The flag describes the player on the current board.
+  Ice Maze and Slotski keep their grid-only responses. The restricted
+  Antigravity image viewer uses a temporary PNG reference.
 - `maze_observe({"submission":true})` returns only the last submitted commands.
 - `maze_observe({"step":2})` returns the board after the second action in that
   submission. Add `"frame":0` for the board immediately before it, or a positive
-  frame index for an animation frame. A single action also replaces the window.
+  frame index for an animation frame. Replays return only the requested
+  projection. A single action also replaces the window.
 - The journal authenticates the latest submission with every accepted action.
   Agent tools cannot read operator records or retrieve prior submissions after
   advancing. The provider conversation still contains previously delivered
