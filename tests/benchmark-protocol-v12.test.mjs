@@ -53,6 +53,7 @@ async function release(t, mode) {
   for (const folder of ['providers', 'providers-v2', 'providers-v3', 'antigravity', 'antigravity-v2',
     'kimi', 'kimi-v2', 'grok', 'grok-connected', 'muse', 'deepseek', 'prime-direct-v2']) {
     const policy = await load('benchmarking/' + folder + (folder.startsWith('providers') ? '/claude-policy.mjs' : '/policy.mjs'));
+    if (folder.startsWith('providers')) assert.equal(policy.claudeEnvironment().CLAUDE_CODE_MAX_OUTPUT_TOKENS, '128000', folder);
     const names = policy.TOOLS ?? (policy.mazeTools ?? policy.toolNames ?? policy.mazeToolNames)(false);
     assert.deepEqual(names, expected, folder);
   }

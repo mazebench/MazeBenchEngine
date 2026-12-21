@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'acorn';
 import { extraTool, protocolVersion, toolCatalog, toolMode } from './protocol.mjs';
+import { CLAUDE_MAX_OUTPUT_TOKENS } from '../claude-output-limit.mjs';
 
 const supervisors = ['v1', 'providers', 'providers-v2', 'providers-v3', 'vision', 'vision-providers',
   'slotski', 'slotski-v2', 'worlds', 'worlds-v2', 'antigravity', 'antigravity-v2', 'kimi', 'kimi-v2',
@@ -170,6 +171,15 @@ export function protocolAssets(root, mode) {
             literals(extraTool[mode] ? [extraTool[mode]] : []) + ']'];
         }
       }
+    };
+    // All Claude runners, including Vision, build their restricted child
+    // environment from one of these policies. Pin the default in new releases.
+    if (folder.startsWith('providers')) hooks.outputLimit = node => {
+      if (node.type !== 'FunctionDeclaration' || node.id.name !== 'claudeEnvironment') return;
+      const result = node.body.body.find(item => item.type === 'ReturnStatement')?.argument;
+      if (result?.type !== 'ObjectExpression') return;
+      return [result, '{\n    CLAUDE_CODE_MAX_OUTPUT_TOKENS: ' + literals(String(CLAUDE_MAX_OUTPUT_TOKENS)) +
+        ',' + source.slice(result.start + 1, result.end)];
     };
     if (folder.startsWith('antigravity')) hooks.instructions = node => {
       if (node.type !== 'ArrayExpression' || node.elements[0]?.value !== '---') return;

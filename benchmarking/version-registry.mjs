@@ -1086,6 +1086,18 @@ export const versions = [
     "generation": "1.1",
     "engine": "6bf63b65d9ff12a943675c5c0b9bba13fa25f33efe6a7cf6e3bb321c640bafca",
     "world": "ffeaee17fd8710ff4a30e78f0b1918af50c286d8c7481ecebf9c0668714986bd"
+  },
+  {
+    "version": "1.1.93",
+    "generation": "1.1",
+    "engine": "6bf63b65d9ff12a943675c5c0b9bba13fa25f33efe6a7cf6e3bb321c640bafca",
+    "world": "b1c455e8fd7a310592ed30f288c0d40cc9fb2025392cc00d9d22f1d872ad75b7"
+  },
+  {
+    "version": "1.1.94",
+    "generation": "1.1",
+    "engine": "8ff91060b177f2a59dd4ebba454c3863ec640079f318049545c9a3cdddde3280",
+    "world": "b1c455e8fd7a310592ed30f288c0d40cc9fb2025392cc00d9d22f1d872ad75b7"
   }
 ];
 export const manifestVersions = {
